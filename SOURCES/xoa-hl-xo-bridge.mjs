@@ -1,11 +1,14 @@
 import { spawn } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
+import { readFile, rename, writeFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { readInventory } from './xoa-hl-xo-inventory.mjs'
+import { buildVmCreateParams, VmCreateRejected } from './xoa-hl-vm-create-params.mjs'
 
 const DATABASE = '/var/lib/xoa-hl/assistant/proposals.sqlite'
 const CONFIG = '/etc/xoa-hl/assistant.json'
 const COMMAND = '/usr/libexec/xoa-hl/assistant/xoa-hl-proposal-command.py'
+const ENGINE = '/usr/libexec/xoa-hl/assistant/xoa-hl-laya-engine.py'
+const LOCALES = new Set(['en', 'fr', 'ja'])
 const unavailable = () => { throw new Error('assistant_unavailable') }
 const identity = value => typeof value === 'string' && value.length > 0 && value.length <= 256
 function actor(xo) {
@@ -14,29 +17,46 @@ function actor(xo) {
       !connection || connection.get('user_id', undefined) !== user.id) unavailable()
   return { owner: user.id, connection }
 }
-export async function enabled() {
+export async function loadConfig() {
   try {
     const raw = await readFile(CONFIG)
-    return raw.length <= 16384 && JSON.parse(raw).enabled === true
-  } catch { return false }
+    const value = raw.length <= 16384 ? JSON.parse(raw) : null
+    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : null
+  } catch { return null }
+}
+export async function enabled() { return (await loadConfig())?.enabled === true }
+
+// The on/off switch rewrites only `enabled`, atomically; other settings stay as the admin left them.
+export async function saveEnabled(value) {
+  const config = await loadConfig()
+  if (config === null || typeof value !== 'boolean') unavailable()
+  const temporary = CONFIG + '.' + randomBytes(8).toString('hex')
+  await writeFile(temporary, JSON.stringify({ ...config, enabled: value }, null, 2) + '\n', { mode: 0o644, flag: 'wx' })
+  await rename(temporary, CONFIG)
 }
 
 // Fixed executable and arguments; private stdin contains trusted identity and
 // fresh inventory. No shell, bearer token or browser-supplied state path.
-export function proposalCommand(message) {
+export function proposalCommand(message) { return runPython(COMMAND, message, 10000, 131072) }
+
+// Engine: stdlib Python that may reach only the loopback Laya service. Abortable by Stop.
+export function engineCommand(message, signal) { return runPython(ENGINE, message, 60000, 262144, signal) }
+
+function runPython(script, message, timeout, limit, signal) {
   const input = JSON.stringify(message)
-  if (Buffer.byteLength(input) > 8 * 1024 * 1024 + 65536) return Promise.reject(new Error('assistant_unavailable'))
+  if (Buffer.byteLength(input) > 8 * 1024 * 1024 + 65536 || signal?.aborted) return Promise.reject(new Error('assistant_unavailable'))
   return new Promise((resolve, reject) => {
     const chunks = []
     let size = 0, failed = false
-    const child = spawn('/usr/bin/python3', [COMMAND], { env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8' }, stdio: ['pipe', 'pipe', 'ignore'] })
-    const timer = setTimeout(() => { failed = true; child.kill('SIGKILL') }, 10000)
+    const child = spawn('/usr/bin/python3', ['-I', script], { env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8' }, stdio: ['pipe', 'pipe', 'ignore'] })
+    const timer = setTimeout(() => { failed = true; child.kill('SIGKILL') }, timeout)
+    signal?.addEventListener('abort', () => { failed = true; child.kill('SIGKILL') }, { once: true })
     const fail = () => { failed = true; child.kill('SIGKILL') }
     child.on('error', () => { clearTimeout(timer); reject(new Error('assistant_unavailable')) })
     child.stdin.on('error', fail)
     child.stdout.on('data', bytes => {
       size += bytes.length
-      if (size > 131072) fail()
+      if (size > limit) fail()
       else chunks.push(bytes)
     })
     child.on('close', code => {
@@ -54,7 +74,10 @@ export function proposalCommand(message) {
 
 // This boundary does not select the goose transport. begin/attachWorker are
 // private supervisor methods; the API patch only exposes status/get/decide/cancel.
-export function createBridge({ isEnabled = enabled, command = proposalCommand, inventory = readInventory, maxSessions = 64 } = {}) {
+const defaultCreateVm = (xo, connection, params) => xo.callApiMethod(connection, 'vm.create', params)
+
+export function createBridge({ isEnabled = enabled, readConfig = loadConfig, command = proposalCommand, inventory = readInventory,
+  engine = engineCommand, createVm = defaultCreateVm, maxSessions = 64 } = {}) {
   const sessions = new WeakMap()
   const gates = new WeakMap()
   const observed = new WeakSet(), disconnected = new WeakSet()
@@ -73,7 +96,8 @@ export function createBridge({ isEnabled = enabled, command = proposalCommand, i
     if (state) return state
     if (count >= maxSessions) unavailable()
     const session = randomBytes(32).toString('hex')
-    let active = null, closed = false, queue = Promise.resolve()
+    let active = null, closed = false, queue = Promise.resolve(), previous = null
+    const pending = new Set()
     const serial = fn => {
       const result = queue.then(fn)
       queue = result.catch(() => {})
@@ -85,6 +109,24 @@ export function createBridge({ isEnabled = enabled, command = proposalCommand, i
       if (closed || user?.permission !== 'admin' || actor(xo).owner !== owner) unavailable()
     }
     const call = (action, args) => command({ owner, session, action, ...args })
+    const collect = async () => {
+      if (collecting >= 2) unavailable()
+      collecting++
+      try { return await inventory(xo) } finally { collecting-- }
+    }
+    // Runs XO's own vm.create on the approver's connection, so XO permission checks and logs apply.
+    const execute = async (id, execution, snapshot) => {
+      let vmId = null, reason = null
+      try {
+        const template = snapshot?.data?.templates?.find(item => item.id === execution?.resource_ids?.template)
+        const { params } = buildVmCreateParams({ proposalId: id, spec: execution.spec, bindings: execution.resource_ids, templateDisks: template?.disks })
+        await auth()
+        const created = await createVm(xo, connection, params)
+        if (typeof created !== 'string' || !created) throw new Error('no vm id')
+        vmId = created
+      } catch (error) { reason = error instanceof VmCreateRejected ? error.reason : 'xo_create_failed' }
+      return call('complete', { id, vm_id: vmId, error: vmId === null ? reason : null })
+    }
     const revoke = async reason => {
       const turn = active
       if (turn === null) return
@@ -126,19 +168,57 @@ export function createBridge({ isEnabled = enabled, command = proposalCommand, i
         if (active?.stop) unavailable()
         // Check ownership and pending state before any expensive platform read.
         const plan = await call('get', { id })
-        if (plan.status !== 'pending' || plan.mode !== 'propose_only') unavailable()
+        if (plan.status !== 'pending' || !['propose_only', 'live'].includes(plan.mode)) unavailable()
+        // Turning live creation off after proposing blocks approval instead of silently dry-running.
+        if (plan.mode === 'live' && decision === 'approve' && (await readConfig())?.live_creation !== true) unavailable()
         let snapshot = null
-        if (decision === 'approve') {
-          if (collecting >= 2) unavailable()
-          collecting++
-          try { snapshot = await inventory(xo) } finally { collecting-- }
-        }
+        if (decision === 'approve') snapshot = await collect()
         await auth()
         const result = await call('decide', { id, decision, snapshot })
+        if (result.status === 'executing') {
+          const { execution, ...visible } = result
+          return execute(visible.id, execution, snapshot)
+        }
         await auth()
         return result
       }) },
-      cancel() { return serial(async () => { await auth(); await revoke('cancelled'); return { cancelled: true } }) },
+      // One chat turn: fresh inventory, engine decision, then store validation. Never creates.
+      send(request, locale) {
+        const controller = new AbortController()
+        pending.add(controller)
+        return serial(async () => {
+          if (controller.signal.aborted) unavailable()
+          await auth()
+          if (typeof request !== 'string' || !request.trim() || request.length > 16384) unavailable()
+          const config = await readConfig()
+          if (config?.enabled !== true) unavailable()
+          try {
+            await revoke('cancelled')
+            const begun = await call('begin', { request })
+            if (!identity(begun.turn_id)) unavailable()
+            active = { id: begun.turn_id }
+            const snapshot = await collect()
+            await auth()
+            const decided = await engine({ request, locale: LOCALES.has(locale) ? locale : 'en', inventory: snapshot,
+              previous, laya: config.laya ?? null }, controller.signal)
+            if (controller.signal.aborted || active?.id !== begun.turn_id) unavailable()
+            const reply = { kind: decided.kind, text: typeof decided.text === 'string' ? decided.text : '', proposal: null, rejected: null }
+            if (decided.kind === 'proposal') {
+              const outcome = await call('propose', { turn_id: begun.turn_id, request, spec: decided.spec, snapshot,
+                live: config.live_creation === true, replaces: null })
+              if (outcome.proposal) { reply.proposal = outcome.proposal; previous = decided.spec }
+              else reply.rejected = typeof outcome.rejected === 'string' ? outcome.rejected : 'proposal_unavailable'
+            }
+            await auth()
+            return reply
+          } finally { pending.delete(controller) }
+        }).finally(() => pending.delete(controller))
+      },
+      cancel() {
+        // Stop the engine at once; the queued revocation then runs after the aborted turn.
+        for (const controller of pending) controller.abort()
+        return serial(async () => { await auth(); await revoke('cancelled'); return { cancelled: true } })
+      },
       close(reason = 'disconnected') {
         closed = true
         return serial(async () => {
@@ -172,3 +252,17 @@ export function createBridge({ isEnabled = enabled, command = proposalCommand, i
 
 const bridge = createBridge()
 export const conversation = xo => bridge.conversation(xo)
+
+// Admin-only state and switch; reports the package as installed even when switched off.
+export async function state(xo) {
+  actor(xo)
+  const config = await loadConfig()
+  const on = config?.enabled === true
+  return { installed: true, enabled: on, chat_available: on && config?.engine === 'laya',
+    live_execution_available: on && config?.live_creation === true, mode: config?.live_creation === true ? 'live' : 'propose_only' }
+}
+export async function setEnabled(xo, value) {
+  actor(xo)
+  await saveEnabled(value)
+  return state(xo)
+}

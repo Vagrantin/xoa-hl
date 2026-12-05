@@ -149,14 +149,105 @@ test('disconnect during asynchronous acquisition never creates a conversation', 
   await assert.rejects(pending, /assistant_unavailable/)
   assert.equal(f.commands.length, 0)
 })
-test('published API patch exposes only authenticated propose-only lifecycle methods', async () => {
+test('published API patch exposes only authenticated assistant methods', async () => {
   const patch = await readFile(new URL('../patches/300-xoa-hl-assistant-api.patch', import.meta.url), 'utf8')
   const source = patch.split('\n').filter(line => line.startsWith('+') && !line.startsWith('+++')).map(line => line.slice(1)).join('\n')
   const api = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'))
-  assert.deepEqual(Object.keys(api).sort(), ['cancel', 'decideProposal', 'getProposal', 'getState'])
-  for (const name of ['cancel', 'decideProposal', 'getProposal']) assert.equal(api[name].permission, 'admin')
+  assert.deepEqual(Object.keys(api).sort(), ['cancel', 'decideProposal', 'getProposal', 'getState', 'send', 'setEnabled'])
+  for (const name of ['cancel', 'decideProposal', 'getProposal', 'send', 'setEnabled']) assert.equal(api[name].permission, 'admin')
   assert.deepEqual(Object.keys(api.decideProposal.params).sort(), ['decision', 'id'])
-  assert.deepEqual(await api.getState.call({ apiContext: { permission: 'read' } }), { enabled: false, chat_available: false, live_execution_available: false })
-  assert.deepEqual(await api.getState.call({ apiContext: { permission: 'admin' } }), { enabled: false, chat_available: false, live_execution_available: false })
+  assert.deepEqual(Object.keys(api.send.params).sort(), ['locale', 'text'])
+  assert.deepEqual(api.setEnabled.params, { enabled: { type: 'boolean' } })
+  const absent = { installed: false, enabled: false, chat_available: false, live_execution_available: false }
+  assert.deepEqual(await api.getState.call({ apiContext: { permission: 'read' } }), absent)
+  assert.deepEqual(await api.getState.call({ apiContext: { permission: 'admin' } }), absent)
   await assert.rejects(api.decideProposal.call({}, { id: 'test', decision: 'approve' }), /assistant_unavailable/)
+  await assert.rejects(api.send.call({}, { text: 'a VM' }), /assistant_unavailable/)
+})
+
+const GIB = 1024 ** 3
+const snapshotV3 = { version: 3, data: { templates: [{ id: 'tpl-id', disks: [{ userdevice: '0', size_bytes: 10 * GIB, sr_id: 'sr-id' }] }] } }
+const spec = { name: 'build-01', template: 'alma', vcpus: 2, memory_mb: 2048, disk_gb: 20, sr: 'local', network: 'LAN', tags: ['xoa-hl-assistant'] }
+function liveFixture({ live = true, engineResult, createVm } = {}) {
+  const config = { enabled: true, engine: 'laya', live_creation: live, laya: { url: 'http://127.0.0.1:8765' } }
+  const seen = { engine: [], created: [] }
+  const f = fixture()
+  const base = f.command
+  f.bridge = createBridge({ isEnabled: async () => true, readConfig: async () => config, inventory: async () => snapshotV3,
+    engine: async (message, signal) => { seen.engine.push(message); return engineResult ? engineResult(message, signal) : { kind: 'proposal', text: 'Here', spec } },
+    createVm: createVm ?? (async (xo, connection, params) => { seen.created.push({ connection, params }); return 'vm-xo-id' }),
+    command: async message => {
+      if (message.action === 'propose') { f.commands.push(message); return { proposal: { id: 'p1', status: 'pending', mode: message.live ? 'live' : 'propose_only', spec: message.spec } } }
+      if (message.action === 'get') { f.commands.push(message); return { id: message.id, status: 'pending', mode: live ? 'live' : 'propose_only' } }
+      if (message.action === 'decide') {
+        f.commands.push(message)
+        return { id: message.id, status: 'executing', execution: { spec, resource_ids: { host: 'h-id', template: 'tpl-id', sr: 'sr-id', network: 'net-id' } } }
+      }
+      if (message.action === 'complete') { f.commands.push(message); return { id: message.id, status: message.vm_id ? 'created' : 'failed', vm_id: message.vm_id ?? undefined } }
+      return base(message)
+    } })
+  return { ...f, seen, config }
+}
+
+test('a chat turn reads fresh inventory, runs the engine and stores a validated proposal', async () => {
+  const f = liveFixture(), c = await f.bridge.conversation(f.xo)
+  const reply = await c.send('I need a build VM', 'fr')
+  assert.equal(reply.text, 'Here'); assert.equal(reply.proposal.id, 'p1'); assert.equal(reply.proposal.mode, 'live')
+  assert.equal(f.seen.engine[0].locale, 'fr'); assert.deepEqual(f.seen.engine[0].inventory, snapshotV3)
+  assert.equal(f.seen.engine[0].previous, null)
+  assert.deepEqual(f.commands.map(m => m.action), ['begin', 'propose'])
+  await c.send('yes but 4 GB', 'xx')
+  assert.deepEqual(f.seen.engine[1].previous, spec); assert.equal(f.seen.engine[1].locale, 'en')
+})
+test('store rejection is reported, not proposed', async () => {
+  const f = liveFixture()
+  const rejecting = createBridge({ isEnabled: async () => true, readConfig: async () => f.config, inventory: async () => snapshotV3,
+    engine: async () => ({ kind: 'proposal', text: 't', spec }),
+    command: async m => m.action === 'begin' ? { turn_id: 'turn-1' } : m.action === 'propose' ? { rejected: 'name_collision' } : { revoked: true } })
+  const reply = await (await rejecting.conversation(f.xo)).send('x', 'en')
+  assert.equal(reply.proposal, null); assert.equal(reply.rejected, 'name_collision')
+})
+test('Stop aborts a running engine and revokes the turn', async () => {
+  let started
+  const ready = new Promise(resolve => { started = resolve })
+  const f = liveFixture({ engineResult: (message, signal) => new Promise((resolve, reject) => {
+    started(); signal.addEventListener('abort', () => reject(new Error('killed')))
+  }) })
+  const c = await f.bridge.conversation(f.xo)
+  const turn = c.send('slow', 'en')
+  await ready
+  const cancelled = c.cancel()
+  await assert.rejects(turn)
+  assert.deepEqual(await cancelled, { cancelled: true })
+  assert.deepEqual(f.commands.map(m => m.action), ['begin', 'revoke'])
+})
+test('live approval calls vm.create once on the approver connection and records the VM', async () => {
+  const f = liveFixture(), c = await f.bridge.conversation(f.xo)
+  const result = await c.decide('p1', 'approve')
+  assert.deepEqual(result, { id: 'p1', status: 'created', vm_id: 'vm-xo-id' })
+  assert.equal(f.seen.created.length, 1); assert.equal(f.seen.created[0].connection, f.connection)
+  const { params } = f.seen.created[0]
+  assert.equal(params.template, 'tpl-id'); assert.equal(params.bootAfterCreate, false)
+  assert.deepEqual(params.VIFs, [{ network: 'net-id' }]); assert.equal(params.affinityHost, 'h-id')
+  assert.deepEqual(params.existingDisks, { 0: { $SR: 'sr-id', size: 20 * GIB } })
+  assert.deepEqual(f.commands.map(m => m.action), ['get', 'decide', 'complete'])
+  assert.equal('execution' in result, false)
+})
+test('XO failure is recorded as failed with a redacted reason', async () => {
+  const f = liveFixture({ createVm: async () => { throw new Error('XAPI SR_FULL /secret/path') } })
+  const result = await (await f.bridge.conversation(f.xo)).decide('p1', 'approve')
+  assert.equal(result.status, 'failed')
+  assert.deepEqual(f.commands.at(-1), { owner: 'alice', session: f.commands.at(-1).session, action: 'complete', id: 'p1', vm_id: null, error: 'xo_create_failed' })
+})
+test('turning live creation off blocks approval of a live proposal', async () => {
+  const f = liveFixture(); f.config.live_creation = false
+  await assert.rejects((await f.bridge.conversation(f.xo)).decide('p1', 'approve'), /assistant_unavailable/)
+  assert.deepEqual(f.commands.map(m => m.action), ['get'])
+  assert.equal(f.seen.created.length, 0)
+})
+test('switched off: no chat turn starts', async () => {
+  const f = liveFixture(); f.config.enabled = false
+  const c = await f.bridge.conversation(f.xo)
+  await assert.rejects(c.send('x', 'en'), /assistant_unavailable/)
+  assert.equal(f.seen.engine.length, 0)
 })

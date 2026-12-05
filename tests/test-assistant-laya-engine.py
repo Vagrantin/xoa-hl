@@ -179,6 +179,19 @@ class Planning(unittest.TestCase):
         self.assertEqual(proposals.validate(spec, snapshot, time.time())['host'], 'dev72')
 
 
+class Confidence(unittest.TestCase):
+    def test_weak_template_choice_asks_between_the_top_two(self):
+        laya = FakeLaya({'intent': {'choice': 'create', 'p': 0.95}, 'size': {'choice': 'small', 'p': 0.8},
+                         'template': {'choice': 'debian-12-cloud', 'p': 0.5, 'runner_up': 'almalinux-9-build'}})
+        result = plan('a vm for building rpms', laya)
+        self.assertEqual(result['kind'], 'clarify')
+        self.assertIn('debian-12-cloud or almalinux-9-build', result['text'])
+
+    def test_naming_the_template_after_a_question_proposes(self):
+        result = plan('almalinux-9-build please', FakeLaya({'intent': {'choice': 'create', 'p': 0.7}, 'size': {'choice': 'small', 'p': 0.3}}))
+        self.assertEqual((result['kind'], result['spec']['template']), ('proposal', 'almalinux-9-build'))
+
+
 class StoreV3(unittest.TestCase):
     def test_template_disk_rules(self):
         snapshot = inventory()
@@ -249,10 +262,10 @@ class Client(unittest.TestCase):
         good = {'size': {'type': 'choice', 'choice': 'small', 'probabilities': {'tiny': 0.1, 'small': 0.7, 'medium': 0.1, 'large': 0.1}}}
         server = self.serve({'status': 'ok', 'revisions': {'multilingual': REVISION}}, good)
         with tempfile.NamedTemporaryFile('w') as key:
-            key.write('secret-key\n'); key.flush()
+            key.write('LAYA_API_KEY=secret-key\nLAYA_SHA256_DIGESTS={}\n'); key.flush()
             client = engine.Laya({'url': 'http://127.0.0.1:%d' % server.server_port, 'revision': REVISION, 'key_file': key.name})
             answers, _ = client.predict({'request': 'x'}, question)
-        self.assertEqual(answers, {'size': {'choice': 'small', 'p': 0.7}})
+        self.assertEqual(answers, {'size': {'choice': 'small', 'p': 0.7, 'runner_up': 'tiny'}})
         self.assertEqual(server.auth, 'Bearer secret-key')
         self.assertEqual(server.seen['model'], 'multilingual')
 

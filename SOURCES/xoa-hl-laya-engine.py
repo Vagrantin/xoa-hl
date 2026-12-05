@@ -18,6 +18,7 @@ from urllib import error, parse, request as urlrequest
 MAX_INPUT = 8 * 1024 * 1024 + 65536
 MAX_RESPONSE = 256 * 1024
 MIB_PER_GIB = 1024
+TEMPLATE_FLOOR = 0.6  # below this Laya confidence, ask instead of guessing the template
 SIZES = {'tiny': (1, 1024), 'small': (2, 2048), 'medium': (4, 8192), 'large': (8, 16384)}
 TAG = 'xoa-hl-assistant'
 
@@ -48,6 +49,7 @@ TEXT = {
         'confirm': 'Use the Approve button on the proposal to go ahead, or tell me what to change.',
         'no_template': 'No template can be used: the assistant needs a template with exactly one disk. Create one in Xen Orchestra first.',
         'clarify_template': 'Which template should I use? Available: {names}.',
+        'clarify_two': 'Which template did you mean: {a} or {b}? Name it in your next message.',
         'intro': 'Here is my proposal:',
         'correction': 'Updated proposal:',
         'template_explicit': 'template {value}, named in your request',
@@ -78,6 +80,7 @@ TEXT = {
         'confirm': "Utilisez le bouton Approuver de la proposition pour continuer, ou dites-moi quoi changer.",
         'no_template': "Aucun modèle utilisable : l'assistant a besoin d'un modèle avec exactement un disque. Créez-en un dans Xen Orchestra.",
         'clarify_template': 'Quel modèle utiliser ? Disponibles : {names}.',
+        'clarify_two': 'Quel modèle vouliez-vous : {a} ou {b} ? Citez-le dans votre prochain message.',
         'intro': 'Voici ma proposition :',
         'correction': 'Proposition mise à jour :',
         'template_explicit': 'modèle {value}, cité dans votre demande',
@@ -108,6 +111,7 @@ TEXT = {
         'confirm': '進める場合は提案の「承認」ボタンを使ってください。変更点があれば教えてください。',
         'no_template': '使用できるテンプレートがありません。ディスクを 1 つだけ持つテンプレートが必要です。先に Xen Orchestra で作成してください。',
         'clarify_template': 'どのテンプレートを使いますか？候補：{names}',
+        'clarify_two': '{a} と {b} のどちらのテンプレートですか？次のメッセージでテンプレート名を指定してください。',
         'intro': '提案は次のとおりです：',
         'correction': '更新した提案：',
         'template_explicit': 'テンプレート {value}（ご指定）',
@@ -256,8 +260,11 @@ class Laya:
         self.timeout = float(config.get('timeout', 20))
         self.key = None
         if config.get('key_file'):
+            # Either a bare key or the service environment file holding LAYA_API_KEY=.
             with open(config['key_file'], encoding='ascii') as stream:
-                self.key = stream.read().strip() or None
+                lines = [line.strip() for line in stream if line.strip()]
+            keyed = [line.split('=', 1)[1] for line in lines if line.startswith('LAYA_API_KEY=')]
+            self.key = (keyed[0] if keyed else lines[0] if len(lines) == 1 else '') or None
         if self.checkpoint not in ('english', 'multilingual') or not isinstance(self.revision, str) or not re.fullmatch('[0-9a-f]{40}', self.revision):
             raise LayaUnavailable('laya_not_pinned')
         self.opener = urlrequest.build_opener(urlrequest.ProxyHandler({}))
@@ -304,7 +311,8 @@ class Laya:
             p = probabilities[answer['choice']]
             if isinstance(p, bool) or not isinstance(p, (int, float)) or not 0 <= p <= 1:
                 raise LayaUnavailable('laya_invalid_answers')
-            clean[key] = {'choice': answer['choice'], 'p': round(float(p), 2)}
+            ranked = sorted(probabilities, key=lambda option: -probabilities[option])
+            clean[key] = {'choice': answer['choice'], 'p': round(float(p), 2), 'runner_up': ranked[1] if len(ranked) > 1 else None}
         return clean, int((time.monotonic() - started) * 1000)
 
 
@@ -384,6 +392,10 @@ def plan(message, laya_factory=Laya):
         template = by_name[named_template]; lines.append(words['template_explicit'].format(value=template['name']))
     elif len(templates) == 1:
         template = templates[0]; lines.append(words['template_only'].format(value=template['name']))
+    elif 'template' in answers and answers['template']['p'] < TEMPLATE_FLOOR and answers['template'].get('runner_up'):
+        pick = answers['template']
+        return {'kind': 'clarify', 'decisions': decisions,
+                'text': ' '.join(notes + [words['clarify_two'].format(a=pick['choice'], b=pick['runner_up'])])}
     elif 'template' in answers:
         template = by_name[answers['template']['choice']]
         lines.append(words['template_laya'].format(value=template['name'], p=answers['template']['p']))

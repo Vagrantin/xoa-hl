@@ -22,7 +22,7 @@ def origin(value):
 
 
 def validate_config(config):
-    keys = {'enabled', 'provider', 'model', 'endpoint', 'context_limit', 'xo_url', 'mcp_package'}
+    keys = {'enabled', 'provider', 'model', 'endpoint', 'context_limit', 'xo_url', 'mcp_package', 'engine', 'live_creation', 'laya'}
     if not isinstance(config, dict) or set(config) - keys or type(config.get('enabled')) is not bool:
         raise ValueError('invalid assistant configuration')
     if not config['enabled']:

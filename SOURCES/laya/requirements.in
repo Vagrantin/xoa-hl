@@ -1,0 +1,4 @@
+# Laya runtime for the optional XOA-HL assistant, CPU only. Same pins as jobai (jenkins-infra pxe/jobai/provision/laya).
+laya[serve]==0.3.28
+torch==2.14.1+cpu
+transformers==5.19.0

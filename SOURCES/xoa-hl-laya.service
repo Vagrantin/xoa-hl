@@ -1,0 +1,32 @@
+[Unit]
+Description=Laya decision model for the optional XOA-HL assistant (loopback only)
+Documentation=file:///usr/share/doc/xoa-hl-assistant/assistant-laya.md
+After=network.target
+ConditionPathExists=/opt/xoa-hl-laya/venv/bin/python
+ConditionPathExists=/etc/xoa-hl/laya.env
+
+[Service]
+User=xoa-hl-laya
+Group=xoa-hl-laya
+EnvironmentFile=/etc/xoa-hl/laya.env
+Environment=HF_HOME=/var/lib/xoa-hl-laya/hf HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1
+Environment=LAYA_HOST=127.0.0.1 LAYA_PORT=8765 LAYA_DEVICE=cpu LAYA_THREADS=2 LAYA_LOG_LEVEL=warning
+Environment=LAYA_MODELS=multilingual LAYA_DEFAULT_MODEL=multilingual LAYA_MAX_LOADED=1 LAYA_MAX_CONCURRENT=2
+Environment=LAYA_REVISION=55cf4c4ebb4ebe31b2550e8bdf3bd21b99753851
+# Fail closed: an empty key disables authentication upstream.
+ExecStartPre=/bin/sh -c 'test -n "$${LAYA_API_KEY}"'
+# Stock laya-serve with lower-memory weight loading for a 2 GiB appliance.
+ExecStart=/opt/xoa-hl-laya/venv/bin/python -I /usr/libexec/xoa-hl/assistant/xoa-hl-laya-serve.py
+Restart=on-failure
+RestartSec=10
+# Under memory pressure the kernel kills Laya before xo-server.
+OOMScoreAdjust=800
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadWritePaths=/var/lib/xoa-hl-laya
+
+[Install]
+WantedBy=multi-user.target
