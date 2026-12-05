@@ -102,14 +102,14 @@ class Parsing(unittest.TestCase):
 
 
 class Planning(unittest.TestCase):
-    def test_laya_picks_template_and_size_from_usable_options_only(self):
+    def test_distinctive_words_pick_the_template_without_laya(self):
         FakeLaya.asked = []
         result = plan('I need a test VM for building RPMs, something like the build box but smaller', CREATE_ALMA_SMALL)
         self.assertEqual(result['kind'], 'proposal')
         self.assertEqual(result['spec'], {'name': 'almalinux-9-build-01', 'template': 'almalinux-9-build', 'vcpus': 2,
                                           'memory_mb': 2048, 'disk_gb': 20, 'sr': 'Local storage', 'network': 'LAN', 'tags': ['xoa-hl-assistant']})
-        self.assertEqual(FakeLaya.asked, [['intent', 'template']])  # 'smaller' is a size word
-        self.assertIn('confidence 0.81', result['text'])
+        self.assertEqual(FakeLaya.asked, [['intent']])  # 'rpm' names the template, 'smaller' is a size word
+        self.assertIn('matching "rpm"', result['text'])
 
     def test_template_options_exclude_templates_without_exactly_one_disk(self):
         questions = engine.questions_for(engine.usable_templates(inventory()['data']), True, False, False)
@@ -183,9 +183,27 @@ class Confidence(unittest.TestCase):
     def test_weak_template_choice_asks_between_the_top_two(self):
         laya = FakeLaya({'intent': {'choice': 'create', 'p': 0.95}, 'size': {'choice': 'small', 'p': 0.8},
                          'template': {'choice': 'debian-12-cloud', 'p': 0.5, 'runner_up': 'almalinux-9-build'}})
-        result = plan('a vm for building rpms', laya)
+        result = plan('a vm for my homework', laya)
         self.assertEqual(result['kind'], 'clarify')
-        self.assertIn('debian-12-cloud or almalinux-9-build', result['text'])
+        self.assertIn('Most likely debian-12-cloud, otherwise almalinux-9-build', result['text'])
+        self.assertNotIn('spec', result)
+
+    def test_confident_laya_template_is_still_only_a_question(self):
+        laya = FakeLaya({'intent': {'choice': 'create', 'p': 0.95}, 'size': {'choice': 'tiny', 'p': 0.9},
+                         'template': {'choice': 'debian-12-cloud', 'p': 0.97, 'runner_up': 'almalinux-9-build'}})
+        self.assertEqual(plan('spin up a tiny box for a dns resolver', laya)['kind'], 'clarify')
+
+    def test_actions_on_existing_vms_are_refused_without_laya(self):
+        FakeLaya.asked = []
+        for text in ['Please shut down the build VM', 'Supprime la VM de test', '古いVMを再起動して']:
+            self.assertEqual(plan(text, CREATE_ALMA_SMALL)['kind'], 'refusal', text)
+        self.assertEqual(FakeLaya.asked, [])
+
+    def test_template_words_ignore_generic_terms(self):
+        name, _ = engine.keyword_template('a small test server image', engine.usable_templates(inventory()['data']))
+        self.assertIsNone(name)
+        name, matched = engine.keyword_template('une VM Debian', engine.usable_templates(inventory()['data']))
+        self.assertEqual((name, matched), ('debian-12-cloud', ['debian']))
 
     def test_naming_the_template_after_a_question_proposes(self):
         result = plan('almalinux-9-build please', FakeLaya({'intent': {'choice': 'create', 'p': 0.7}, 'size': {'choice': 'small', 'p': 0.3}}))

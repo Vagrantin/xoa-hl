@@ -18,7 +18,9 @@ from urllib import error, parse, request as urlrequest
 MAX_INPUT = 8 * 1024 * 1024 + 65536
 MAX_RESPONSE = 256 * 1024
 MIB_PER_GIB = 1024
-TEMPLATE_FLOOR = 0.6  # below this Laya confidence, ask instead of guessing the template
+# Zero-shot Laya maps purposes to templates poorly (3/7, confidently wrong), so it only orders a question.
+GENERIC = {'image', 'minimal', 'build', 'tools', 'server', 'linux', 'with', 'template', 'small', 'utility', 'test',
+           'machine', 'cloud', 'base', 'for', 'the', 'and', 'vms', 'other', 'install', 'media', 'default', 'new'}
 SIZES = {'tiny': (1, 1024), 'small': (2, 2048), 'medium': (4, 8192), 'large': (8, 16384)}
 TAG = 'xoa-hl-assistant'
 
@@ -36,6 +38,12 @@ DISK_WORDS = ['disk', 'disque', 'storage', 'stockage', 'hdd', 'ssd', 'ディス�
 CREATE_WORDS = ['create', 'build', 'deploy', 'spin up', 'set up', 'setup', 'provision', 'new', 'make',
                 'crée', 'créer', 'creer', 'cree', 'déploie', 'déployer', 'monte', 'nouvelle', 'nouveau',
                 '作', '構築', '用意', '立て', 'デプロイ', '新しい']
+ACTION_WORDS = ['stop', 'shut down', 'shutdown', 'restart', 'reboot', 'delete', 'remove', 'destroy', 'migrate', 'snapshot',
+                'resize', 'arrête', 'arrêter', 'éteins', 'éteindre', 'redémarre', 'redémarrer', 'supprime', 'supprimer',
+                'détruis', 'détruire', '停止', '止め', '削除', '消し', '再起動', 'シャットダウン']
+# 'build' or 'make' can be nouns ('the build VM'); only these override an action word.
+STRONG_CREATE = ['create', 'new', 'spin up', 'provision', 'deploy', 'crée', 'créer', 'creer', 'cree', 'nouvelle', 'nouveau',
+                 'déploie', 'déployer', '作', '新しい', '構築', 'デプロイ']
 CORRECTION_START = ['yes but', 'yes, but', 'but', 'ok but', 'instead', 'rather', 'make it', 'change',
                     'oui mais', 'mais', 'plutôt', 'plutot', 'change', 'でも', 'ただし', 'やっぱり', '変更']
 CONFIRM_ONLY = ['yes', 'ok', 'okay', 'sure', 'go', 'go ahead', 'oui', "d'accord", 'daccord', 'vas-y',
@@ -49,12 +57,12 @@ TEXT = {
         'confirm': 'Use the Approve button on the proposal to go ahead, or tell me what to change.',
         'no_template': 'No template can be used: the assistant needs a template with exactly one disk. Create one in Xen Orchestra first.',
         'clarify_template': 'Which template should I use? Available: {names}.',
-        'clarify_two': 'Which template did you mean: {a} or {b}? Name it in your next message.',
+        'clarify_two': 'Which template should I use? Most likely {a}, otherwise {b}. Name it in your next message.',
         'intro': 'Here is my proposal:',
         'correction': 'Updated proposal:',
         'template_explicit': 'template {value}, named in your request',
         'template_only': 'template {value}, the only usable template',
-        'template_laya': 'template {value}, best match for your request (confidence {p})',
+        'template_words': 'template {value}, matching "{words}" in your request',
         'template_kept': 'template {value}, unchanged',
         'size_explicit': '{cpus} vCPU and {mem} GiB RAM as requested',
         'size_word': '{cpus} vCPU and {mem} GiB RAM for a "{size}" machine',
@@ -80,12 +88,12 @@ TEXT = {
         'confirm': "Utilisez le bouton Approuver de la proposition pour continuer, ou dites-moi quoi changer.",
         'no_template': "Aucun modèle utilisable : l'assistant a besoin d'un modèle avec exactement un disque. Créez-en un dans Xen Orchestra.",
         'clarify_template': 'Quel modèle utiliser ? Disponibles : {names}.',
-        'clarify_two': 'Quel modèle vouliez-vous : {a} ou {b} ? Citez-le dans votre prochain message.',
+        'clarify_two': 'Quel modèle utiliser ? Plutôt {a}, sinon {b}. Citez-le dans votre prochain message.',
         'intro': 'Voici ma proposition :',
         'correction': 'Proposition mise à jour :',
         'template_explicit': 'modèle {value}, cité dans votre demande',
         'template_only': 'modèle {value}, le seul modèle utilisable',
-        'template_laya': 'modèle {value}, le plus proche de votre demande (confiance {p})',
+        'template_words': 'modèle {value}, d\'après « {words} » dans votre demande',
         'template_kept': 'modèle {value}, inchangé',
         'size_explicit': '{cpus} vCPU et {mem} Gio de RAM comme demandé',
         'size_word': '{cpus} vCPU et {mem} Gio de RAM pour une machine « {size} »',
@@ -111,12 +119,12 @@ TEXT = {
         'confirm': '進める場合は提案の「承認」ボタンを使ってください。変更点があれば教えてください。',
         'no_template': '使用できるテンプレートがありません。ディスクを 1 つだけ持つテンプレートが必要です。先に Xen Orchestra で作成してください。',
         'clarify_template': 'どのテンプレートを使いますか？候補：{names}',
-        'clarify_two': '{a} と {b} のどちらのテンプレートですか？次のメッセージでテンプレート名を指定してください。',
+        'clarify_two': 'どのテンプレートを使いますか？候補は {a}、次に {b} です。次のメッセージでテンプレート名を指定してください。',
         'intro': '提案は次のとおりです：',
         'correction': '更新した提案：',
         'template_explicit': 'テンプレート {value}（ご指定）',
         'template_only': 'テンプレート {value}（使用可能な唯一のテンプレート）',
-        'template_laya': 'テンプレート {value}（ご要望に最も近い、信頼度 {p}）',
+        'template_words': 'テンプレート {value}（ご要望の「{words}」に一致）',
         'template_kept': 'テンプレート {value}（変更なし）',
         'size_explicit': 'vCPU {cpus}、RAM {mem} GiB（ご指定どおり）',
         'size_word': 'vCPU {cpus}、RAM {mem} GiB（「{size}」サイズ）',
@@ -220,6 +228,22 @@ def parse_request(text):
     if name and slug(name.group(1)):
         found['name'] = slug(name.group(1))
     return found
+
+
+def tokens(value):
+    return {word[:-1] if word.endswith('s') and len(word) > 3 else word
+            for word in re.findall(r'[a-z][a-z0-9]{2,}', normalize(value))} - GENERIC
+
+
+def keyword_template(text, templates):
+    """The single template sharing the most distinctive words with the request, if any."""
+    wanted = tokens(text)
+    scored = sorted(((len(wanted & tokens(t['name'] + ' ' + t.get('description', ''))), t['name']) for t in templates), reverse=True)
+    if scored and scored[0][0] > 0 and (len(scored) == 1 or scored[1][0] < scored[0][0]):
+        name = scored[0][1]
+        template = next(t for t in templates if t['name'] == name)
+        return name, sorted(wanted & tokens(template['name'] + ' ' + template.get('description', '')))
+    return None, []
 
 
 def usable_templates(data):
@@ -364,13 +388,16 @@ def plan(message, laya_factory=Laya):
         return {'kind': 'no_template', 'text': words['no_template'], 'decisions': {}}
     by_name = {t['name']: t for t in templates}
     named_template = mentioned(text, by_name)
+    matched_template, matched_words = (None, []) if named_template else keyword_template(text, templates)
+    if any(has_word(text, word) for word in ACTION_WORDS) and not any(has_word(text, word) for word in STRONG_CREATE):
+        return {'kind': 'refusal', 'text': words['refusal'], 'decisions': {'rule': 'existing_vm_action'}}
     overrides = set(facts) | ({'network'} if mentioned(text, [n['name'] for n in data['networks']]) else set()) \
         | ({'sr'} if mentioned(text, [s['name'] for s in data['srs']]) else set())
     correction = bool(previous) and previous.get('template') in by_name and not named_template and (
         any(bare.startswith(prefix) for prefix in CORRECTION_START)
         or (overrides and not any(has_word(text, word) for word in CREATE_WORDS)))
     candidates = shortlist(text, templates)
-    need_template = not correction and not named_template and len(templates) > 1
+    need_template = not correction and not named_template and not matched_template and len(templates) > 1
     need_size = not correction and not {'vcpus', 'memory_mb', 'size_word'} & set(facts)
     questions = questions_for(candidates, need_template, need_size, not correction)
     answers, decisions = {}, {}
@@ -392,13 +419,13 @@ def plan(message, laya_factory=Laya):
         template = by_name[named_template]; lines.append(words['template_explicit'].format(value=template['name']))
     elif len(templates) == 1:
         template = templates[0]; lines.append(words['template_only'].format(value=template['name']))
-    elif 'template' in answers and answers['template']['p'] < TEMPLATE_FLOOR and answers['template'].get('runner_up'):
+    elif matched_template:
+        template = by_name[matched_template]
+        lines.append(words['template_words'].format(value=template['name'], words=', '.join(matched_words)))
+    elif 'template' in answers and answers['template'].get('runner_up'):
         pick = answers['template']
         return {'kind': 'clarify', 'decisions': decisions,
                 'text': ' '.join(notes + [words['clarify_two'].format(a=pick['choice'], b=pick['runner_up'])])}
-    elif 'template' in answers:
-        template = by_name[answers['template']['choice']]
-        lines.append(words['template_laya'].format(value=template['name'], p=answers['template']['p']))
     else:
         names = ', '.join(t['name'] for t in sorted(templates, key=lambda t: t['name']))
         return {'kind': 'clarify', 'text': ' '.join(notes + [words['clarify_template'].format(names=names)]), 'decisions': decisions}

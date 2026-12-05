@@ -48,7 +48,7 @@ Decision order in the engine (`SOURCES/xoa-hl-laya-engine.py`):
 
 | Field | Source, first match wins |
 |---|---|
-| Template | named in the request; the only usable template; Laya pick (asks between the top two below 0.6 confidence) |
+| Template | named in the request; distinctive words shared with one template's name or description ("rpm", "alpine"); the only usable template; otherwise **ask**, listing Laya's top two first |
 | vCPU, RAM | explicit numbers; size words; Laya size (0.6 or more); the template's own values. Size classes are clamped to the largest host |
 | Disk | explicit size, never below the template disk (raised, and said so) |
 | Network | named in the request; the management network; first reachable |
@@ -57,7 +57,23 @@ Decision order in the engine (`SOURCES/xoa-hl-laya-engine.py`):
 
 Follow-ups such as "yes but 16 GB of RAM" change the previous proposal. A bare
 "yes" points to the Approve button: approval is never taken from chat text.
-Requests that are not about creating a VM get a fixed refusal.
+Requests that are not about creating a VM get a fixed refusal. Stop, shut down,
+restart, delete and similar verbs (EN/FR/JA) are refused without a model call
+unless a strong creation word (create, new, crée, 作) is present.
+
+### What zero-shot Laya is good at here (measured 2026-12-05)
+
+| Question | Result |
+|---|---|
+| Intent, create or other | 9 of 10 right; the miss ("shut down the build VM") is now caught by the verb rule |
+| Template when the OS or template is named | 11 of 11 right |
+| Template from a purpose only ("building RPMs" to an AlmaLinux build template) | 3 of 7, with confidence up to 0.97 when wrong, whatever the option wording |
+| Size class from vague words | 8 of 10 |
+
+So Laya never chooses the template silently: it only orders the question. The
+same answers came from stock fp32 loading and from the low-memory launcher, so
+the loader does not change decisions. Purpose matching needs either a tuned
+Laya head (`laya-typed-decisions`, fine-tuning) or a small generative model.
 
 v1 supports templates with **exactly one disk**. Stock templates without a disk
 are not offered (no install media in the schema yet).
