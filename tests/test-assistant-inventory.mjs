@@ -80,7 +80,7 @@ test('unknown/nonfinite/malformed capacity is never coerced to zero', () => {
 test('authoritative adapter uses only complete read methods and stamps before reads', async () => {
   const { xo, calls } = context()
   const result = await readInventory(xo, { clock: () => 100 })
-  assert.equal(result.observed_at, 100); assert.equal(result.complete, true); assert.equal(result.version, 2)
+  assert.equal(result.observed_at, 100); assert.equal(result.complete, true); assert.equal(result.version, 3)
   assert.equal(calls.length, 10)
   assert(calls.every(([method]) => method.endsWith('.get_all_records') || method === 'host.compute_free_memory'))
   assert.deepEqual(calls.at(-1), ['host.compute_free_memory', 'h1'])
@@ -121,4 +121,26 @@ test('changed pool set, elapsed freshness and lost privilege cannot pass complet
   await assert.rejects(readInventory(c.xo, { clock: () => now }), /inventory_unavailable/)
   const d = context(); d.xo.getAllXenServers = async () => { d.xo.apiContext.permission = 'read'; return [] }
   await assert.rejects(readInventory(d.xo), /inventory_unavailable/)
+})
+
+test('v3 reports template disks, sizing hints and the management network', () => {
+  const f = fixture()
+  Object.assign(f.tables.VM.tpl, { VCPUs_at_startup: '2', memory_static_max: String(2 * GIB), name_description: 'AlmaLinux 9 build box' })
+  Object.assign(f.tables.VBD.vbd, { userdevice: '0' })
+  Object.assign(f.tables.VDI.vdi, { virtual_size: String(10 * GIB) })
+  f.tables.PIF.pif.management = true
+  const data = normalizePool(f)
+  assert.deepEqual(data.templates[0].disks, [{ userdevice: '0', size_bytes: 10 * GIB, sr_id: 'id-sr' }])
+  assert.equal(data.templates[0].vcpus, 2)
+  assert.equal(data.templates[0].memory_mb, 2048)
+  assert.equal(data.templates[0].description, 'AlmaLinux 9 build box')
+  assert.equal(data.networks[0].management, true)
+})
+test('v3 marks unknown template disk facts as unavailable instead of guessing', () => {
+  const data = normalizePool(fixture())
+  assert.equal(data.templates[0].disks, null)
+  assert.equal(data.templates[0].vcpus, null)
+  assert.equal(data.networks[0].management, false)
+  const f = fixture(); f.tables.VM.tpl.VBDs = []
+  assert.deepEqual(normalizePool(f).templates[0].disks, [])
 })

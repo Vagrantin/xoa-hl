@@ -1,4 +1,4 @@
-// XO 5.113.2/e281c536 adapter. These are XAPI reads through XO's existing
+// XO 5.113.2/e281c536 adapter, inventory contract v3. These are XAPI reads through XO's existing
 // connections; no service token, browser-supplied facts or mutation method.
 const TABLES = ['host', 'host_metrics', 'SR', 'PBD', 'network', 'PIF', 'VM', 'VBD', 'VDI']
 const MIB = 1024 ** 2, GIB = 1024 ** 3
@@ -16,6 +16,14 @@ function entries(value) { if (!record(value)) fail(); return Object.entries(valu
 function refs(value) { if (!Array.isArray(value) || value.some(ref => typeof ref !== 'string') || new Set(value).size !== value.length) fail(); return value }
 function lookup(table, ref) { if (!Object.hasOwn(table, ref) || !record(table[ref])) fail(); return table[ref] }
 const present = ref => typeof ref === 'string' && ref !== 'OpaqueRef:NULL'
+
+// Sizing hints from the template itself; absent values stay null, never guessed.
+function hints(item) {
+  const cpus = Number(item.VCPUs_at_startup), memory = Number(item.memory_static_max)
+  const description = typeof item.name_description === 'string' ? item.name_description.slice(0, 512) : ''
+  return { description, vcpus: Number.isSafeInteger(cpus) && cpus > 0 ? cpus : null,
+    memory_mb: Number.isSafeInteger(memory) && memory > 0 ? Math.floor(memory / MIB) : null }
+}
 
 // Public for deterministic tests. Input is private adapter data, never an API
 // parameter. IDs come from XO's own mapping (including pool-scoped defaults).
@@ -58,14 +66,16 @@ export function normalizePool({ poolId, tables, freeMemory, xoObjects }) {
   })
   const networks = entries(network).map(([ref, item]) => {
     const eligible = []
+    let management = false
     for (const pifRef of refs(item.PIFs)) {
       const pif = lookup(PIF, pifRef)
       if (pif.network !== ref) fail()
       lookup(host, pif.host)
       if (flag(pif.currently_attached)) eligible.push(id(pif.host))
+      if (pif.management === true) management = true
     }
     // Internal networks have no proven attachment here and remain ineligible.
-    return { id: id(ref), name: text(item.name_label), eligible_hosts: [...new Set(eligible)].sort() }
+    return { id: id(ref), name: text(item.name_label), eligible_hosts: [...new Set(eligible)].sort(), management }
   })
   const templates = [], vms = []
   for (const [ref, item] of entries(VM)) {
@@ -76,6 +86,7 @@ export function normalizePool({ poolId, tables, freeMemory, xoObjects }) {
     vms.push({ name })
     if (!item.is_a_template || item.is_a_snapshot || item.is_control_domain) continue
     let eligible = new Set(hostIds)
+    let disks = []
     for (const vbdRef of refs(item.VBDs)) {
       const vbd = lookup(VBD, vbdRef)
       if (vbd.VM !== ref || !['CD', 'Disk'].includes(vbd.type)) fail()
@@ -84,8 +95,13 @@ export function normalizePool({ poolId, tables, freeMemory, xoObjects }) {
       const reachable = storageHosts.get(vdi.SR) ?? fail()
       if (flag(vdi.missing)) eligible.clear()
       eligible = new Set([...eligible].filter(value => reachable.includes(value)))
+      // Unknown disk facts make the template unusable for creation, not the inventory invalid.
+      const size = Number(vdi.virtual_size)
+      if (disks !== null && /^\d{1,3}$/.test(vbd.userdevice ?? '') && Number.isSafeInteger(size) && size >= 0) {
+        disks.push({ userdevice: vbd.userdevice, size_bytes: size, sr_id: id(vdi.SR) })
+      } else disks = null
     }
-    templates.push({ id: id(ref), name, eligible_hosts: [...eligible].sort() })
+    templates.push({ id: id(ref), name, eligible_hosts: [...eligible].sort(), disks, ...hints(item) })
   }
   return { hosts, srs, networks, templates, vms }
 }
@@ -136,7 +152,7 @@ export async function readInventory(xo, { clock = () => Date.now() / 1000, timeo
       if (serverState(await xo.getAllXenServers()) !== initialServers) fail()
       checkDeadline()
       requireAdmin(xo)
-      const snapshot = { version: 2, complete: true, observed_at, data }
+      const snapshot = { version: 3, complete: true, observed_at, data }
       if (Buffer.byteLength(JSON.stringify(snapshot)) > 8 * 1024 * 1024) fail()
       return snapshot
     })()])

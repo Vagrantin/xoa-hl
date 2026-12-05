@@ -19,7 +19,8 @@ def execute(message, store):
         raise ValueError('invalid command')
     action = message.get('action')
     extra = {'begin': {'request'}, 'revoke': {'turn_id', 'reason'}, 'get': {'id'},
-             'decide': {'id', 'decision', 'snapshot'}}.get(action)
+             'decide': {'id', 'decision', 'snapshot'}, 'propose': {'turn_id', 'request', 'spec', 'snapshot', 'live', 'replaces'},
+             'complete': {'id', 'vm_id', 'error'}}.get(action)
     if extra is None or set(message) != {'owner', 'session', 'action'} | extra:
         raise ValueError('invalid command')
     owner, session = message['owner'], message['session']
@@ -29,11 +30,24 @@ def execute(message, store):
     if action == 'revoke':
         changed = store.revoke_turn(owner, session, message['turn_id'], message['reason'])
         return {'revoked': changed}
+    if action == 'propose':
+        # Engine output is untrusted: the store validates it against the bridge's fresh inventory.
+        try:
+            plan = store.propose(owner, session, message['request'], message['spec'], message['snapshot'],
+                                 turn_id=message['turn_id'], replaces=message['replaces'] or None, live=message['live'])
+            return {'proposal': plan}
+        except mcp.proposals.Rejected as error:
+            return {'rejected': str(error)}
     if not isinstance(message['id'], str) or not 1 <= len(message['id']) <= 256:
         raise ValueError('invalid proposal')
     if action == 'get':
         return store.get(owner, session, message['id'])
-    return store.decide(owner, session, message['id'], message['decision'], message['snapshot'])
+    if action == 'complete':
+        return store.complete(owner, session, message['id'], vm_id=message['vm_id'], error=message['error'])
+    result = store.decide(owner, session, message['id'], message['decision'], message['snapshot'])
+    if result['status'] == 'executing':
+        result = {**result, 'execution': store.execution(owner, session, message['id'])}
+    return result
 
 
 def serve(source, destination, database=DATABASE):

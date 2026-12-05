@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Propose-only approval state. No XO client, network or VM execution path."""
+"""Proposal and approval state. No XO client or network; live creation runs in the XO bridge."""
 from contextlib import contextmanager
 import hashlib
 import json
@@ -29,7 +29,7 @@ def validate(spec, snapshot, now, max_age=30):
         raise Rejected('stale_snapshot')
     # History is useful to the model but is not a collision/placement inventory.
     # Only the trusted adapter may assert completeness, after all reads succeed.
-    if snapshot.get('version') != 2 or snapshot.get('complete') is not True:
+    if snapshot.get('version') not in (2, 3) or snapshot.get('complete') is not True:
         raise Rejected('incomplete_snapshot')
     if not isinstance(spec, dict) or set(spec) - set(SCHEMA['properties']) or not set(SCHEMA['required']) <= set(spec):
         raise Rejected('invalid_schema')
@@ -94,6 +94,8 @@ def validate(spec, snapshot, now, max_age=30):
         sr = next(r for r in data['srs'] if r['name'] == spec['sr'])
         network = next(r for r in data['networks'] if r['name'] == spec['network'])
         template = next(r for r in data['templates'] if r['name'] == spec['template'])
+        if snapshot['version'] == 3:
+            template_disk(template, spec['disk_gb'])
         if sr['free_gb'] < spec['disk_gb']:
             raise Rejected('insufficient_storage')
         possible = [h for h in hosts if h['enabled'] and h['running'] and h['cpus'] >= spec['vcpus'] and h['memory_free_mb'] >= spec['memory_mb'] and all(h['id'] in item['eligible_hosts'] for item in (sr, network, template))]
@@ -103,6 +105,24 @@ def validate(spec, snapshot, now, max_age=30):
         raise Rejected('invalid_snapshot')
     # Fully resolve an omitted host before presenting the immutable proposal.
     return {**spec, 'host': sorted(h['name'] for h in possible)[0] if 'host' not in spec else spec['host']}
+
+
+def template_disk(template, disk_gb):
+    """v1 creation needs exactly one known template disk no larger than the request."""
+    disks = template.get('disks')
+    if disks is None:
+        raise Rejected('template_disks_unavailable')
+    if not isinstance(disks, list):
+        raise Rejected('invalid_snapshot')
+    if not disks:
+        raise Rejected('template_without_disk')
+    if len(disks) > 1:
+        raise Rejected('template_multiple_disks')
+    size = disks[0].get('size_bytes') if isinstance(disks[0], dict) else None
+    if type(size) is not int or size < 0:
+        raise Rejected('template_disks_unavailable')
+    if disk_gb * 1024 ** 3 < size:
+        raise Rejected('disk_smaller_than_template')
 
 
 def finite_capacity(value):
@@ -147,7 +167,7 @@ class Proposals:
         # Serialize column discovery and migration with their state changes.
         with self.transaction():
             columns = {row['name'] for row in self.db.execute('PRAGMA table_info(proposals)')}
-            for column in ('resource_ids', 'turn_id'):
+            for column in ('resource_ids', 'turn_id', 'mode', 'vm_id'):
                 if column not in columns:
                     self.db.execute('ALTER TABLE proposals ADD COLUMN ' + column + ' TEXT')
         self.quota, self.ttl, self.clock = daily_quota, ttl, clock
@@ -175,17 +195,23 @@ class Proposals:
 
     def used(self, owner, now):
         day = int(now // 86400) * 86400
-        return self.db.execute("SELECT count(*) FROM audit WHERE owner=? AND event='approved_dry_run' AND at>=? AND at<?", (owner, day, day + 86400)).fetchone()[0]
+        return self.db.execute("SELECT count(*) FROM audit WHERE owner=? AND event IN ('approved_dry_run','approved') AND at>=? AND at<?", (owner, day, day + 86400)).fetchone()[0]
 
     def public(self, row):
-        return {'id': row['id'], 'spec': json.loads(row['spec']), 'digest': row['digest'],
-                'expires_at': row['expires'], 'status': row['status'], 'mode': 'propose_only',
-                'created': False, 'live_execution_available': False}
+        live = row['mode'] == 'live'
+        result = {'id': row['id'], 'spec': json.loads(row['spec']), 'digest': row['digest'],
+                  'expires_at': row['expires'], 'status': row['status'], 'mode': 'live' if live else 'propose_only',
+                  'created': row['status'] == 'created', 'live_execution_available': live}
+        if row['vm_id']:
+            result['vm_id'] = row['vm_id']
+        return result
 
-    def propose(self, owner, session, request, spec, snapshot, *, turn_id, replaces=None):
+    def propose(self, owner, session, request, spec, snapshot, *, turn_id, replaces=None, live=False):
         self.actor(owner, session)
         if not isinstance(request, str) or not 0 < len(request) <= 16384:
             raise Rejected('invalid_request')
+        if type(live) is not bool:
+            raise Rejected('invalid_mode')
         now = self.clock()
         self.assert_turn(owner, session, turn_id, request)
         try:
@@ -225,8 +251,8 @@ class Proposals:
             else:
                 bindings = resource_ids(resolved, snapshot)
                 deadline = self.db.execute('SELECT expires FROM turns WHERE owner=? AND session=?', (owner, session)).fetchone()[0]
-                self.db.execute('INSERT INTO proposals(id,owner,session,request,spec,digest,snapshot_digest,created,expires,status,resource_ids,turn_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-                                (ident, owner, session, request, encoded, digest, snapshot_digest, now, min(now + self.ttl, deadline), 'pending', canonical(bindings), turn_id))
+                self.db.execute('INSERT INTO proposals(id,owner,session,request,spec,digest,snapshot_digest,created,expires,status,resource_ids,turn_id,mode) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                                (ident, owner, session, request, encoded, digest, snapshot_digest, now, min(now + self.ttl, deadline), 'pending', canonical(bindings), turn_id, 'live' if live else 'propose_only'))
                 self.event(owner, session, ident, 'proposed', {'request': request, 'spec': resolved, 'digest': digest, 'snapshot_digest': snapshot_digest, 'resource_ids': bindings})
         if failure:
             raise Rejected(failure)
@@ -272,10 +298,14 @@ class Proposals:
                 if failure:
                     self.db.execute("UPDATE proposals SET status='invalidated' WHERE id=?", (ident,))
                 else:
-                    self.db.execute("UPDATE proposals SET status='approved_dry_run' WHERE id=?", (ident,))
-                    self.event(owner, session, ident, 'approved_dry_run', {'request': row['request'], 'spec': json.loads(row['spec']),
+                    # A live plan moves to executing exactly once; the bridge then reports the outcome.
+                    live = row['mode'] == 'live'
+                    status, event = ('executing', 'approved') if live else ('approved_dry_run', 'approved_dry_run')
+                    self.db.execute('UPDATE proposals SET status=? WHERE id=?', (status, ident))
+                    self.event(owner, session, ident, event, {'request': row['request'], 'spec': json.loads(row['spec']),
                                'digest': row['digest'], 'preflight_snapshot_digest': row['snapshot_digest'],
-                               'approval_snapshot_digest': hashlib.sha256(canonical(snapshot).encode()).hexdigest(), 'created': False})
+                               'approval_snapshot_digest': hashlib.sha256(canonical(snapshot).encode()).hexdigest(),
+                               'approver': owner, 'created': False})
             if failure:
                 self.event(owner, session, ident, 'decision_rejected', {'reason': failure})
             else:
@@ -283,6 +313,30 @@ class Proposals:
         if failure:
             raise Rejected(failure)
         return result
+
+    def execution(self, owner, session, ident):
+        """Private to the bridge: the approved spec and bound IDs of an executing plan."""
+        self.actor(owner, session)
+        row = self.db.execute("SELECT * FROM proposals WHERE id=? AND owner=? AND session=? AND status='executing'", (ident, owner, session)).fetchone()
+        if row is None:
+            raise Rejected('proposal_unavailable')
+        return {'spec': json.loads(row['spec']), 'resource_ids': json.loads(row['resource_ids'])}
+
+    def complete(self, owner, session, ident, *, vm_id=None, error=None):
+        """Record the XO outcome of an executing plan once; later reports are refused."""
+        self.actor(owner, session)
+        ok = isinstance(vm_id, str) and 0 < len(vm_id) <= 256 and error is None
+        if not ok and not (vm_id is None and isinstance(error, str) and 0 < len(error) <= 128):
+            raise Rejected('invalid_outcome')
+        with self.transaction():
+            row = self.db.execute("SELECT * FROM proposals WHERE id=? AND owner=? AND session=? AND status='executing'", (ident, owner, session)).fetchone()
+            if row is None:
+                raise Rejected('proposal_unavailable')
+            self.db.execute('UPDATE proposals SET status=?, vm_id=? WHERE id=?', ('created' if ok else 'failed', vm_id, ident))
+            self.event(owner, session, ident, 'created' if ok else 'creation_failed',
+                       {'request': row['request'], 'spec': json.loads(row['spec']), 'digest': row['digest'],
+                        'approver': owner, **({'vm_id': vm_id} if ok else {'error': error})})
+            return self.public(self.db.execute('SELECT * FROM proposals WHERE id=?', (ident,)).fetchone())
 
     def turn_current(self, owner, session, turn_id):
         if not isinstance(turn_id, str) or not 1 <= len(turn_id) <= 256:

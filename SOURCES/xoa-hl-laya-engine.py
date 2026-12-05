@@ -1,0 +1,484 @@
+#!/usr/bin/env python3
+"""Turn a plain-language VM request into a create_vm specification.
+
+Deterministic parsing first, then Laya typed decisions over options taken
+from the live inventory. Laya never writes free text into the specification:
+it can only pick a template, a size class or an intent from closed lists.
+The proposal store validates the result again; nothing here creates a VM.
+"""
+import ipaddress
+import json
+import math
+import re
+import sys
+import time
+import unicodedata
+from urllib import error, parse, request as urlrequest
+
+MAX_INPUT = 8 * 1024 * 1024 + 65536
+MAX_RESPONSE = 256 * 1024
+MIB_PER_GIB = 1024
+SIZES = {'tiny': (1, 1024), 'small': (2, 2048), 'medium': (4, 8192), 'large': (8, 16384)}
+TAG = 'xoa-hl-assistant'
+
+# Word lists are matched on NFKC, lower-cased text. Japanese entries match as substrings.
+SIZE_WORDS = {
+    'tiny': ['tiny', 'minimal', 'minimum', 'micro', 'minuscule', '極小', '最小'],
+    'small': ['small', 'smaller', 'little', 'light', 'lightweight', 'petit', 'petite', 'léger', 'légère',
+              '小さ', '小型', '軽量', '軽い'],
+    'medium': ['medium', 'standard', 'normal', 'normale', 'moyen', 'moyenne', '普通', '標準', '中くらい', '中程度'],
+    'large': ['large', 'big', 'bigger', 'beefy', 'powerful', 'heavy', 'huge', 'grand', 'grande', 'gros', 'grosse',
+              'puissant', 'puissante', 'costaud', '大き', '大型', '強力', '高性能', 'パワフル'],
+}
+MEMORY_WORDS = ['ram', 'memory', 'mem', 'mémoire', 'memoire', 'メモリ']
+DISK_WORDS = ['disk', 'disque', 'storage', 'stockage', 'hdd', 'ssd', 'ディスク', 'ストレージ', '容量']
+CREATE_WORDS = ['create', 'build', 'deploy', 'spin up', 'set up', 'setup', 'provision', 'new', 'make',
+                'crée', 'créer', 'creer', 'cree', 'déploie', 'déployer', 'monte', 'nouvelle', 'nouveau',
+                '作', '構築', '用意', '立て', 'デプロイ', '新しい']
+CORRECTION_START = ['yes but', 'yes, but', 'but', 'ok but', 'instead', 'rather', 'make it', 'change',
+                    'oui mais', 'mais', 'plutôt', 'plutot', 'change', 'でも', 'ただし', 'やっぱり', '変更']
+CONFIRM_ONLY = ['yes', 'ok', 'okay', 'sure', 'go', 'go ahead', 'oui', "d'accord", 'daccord', 'vas-y',
+                'はい', 'お願いします', 'ok です', 'うん']
+UNIT_GIB = {'tib': 1024, 'tb': 1024, 'テラ': 1024, 'gib': 1, 'gb': 1, 'go': 1, 'g': 1, 'ギガ': 1,
+            'mib': 1 / 1024, 'mb': 1 / 1024, 'mo': 1 / 1024}
+
+TEXT = {
+    'en': {
+        'refusal': 'I can only prepare new virtual machines. I cannot change, start, stop or delete existing ones.',
+        'confirm': 'Use the Approve button on the proposal to go ahead, or tell me what to change.',
+        'no_template': 'No template can be used: the assistant needs a template with exactly one disk. Create one in Xen Orchestra first.',
+        'clarify_template': 'Which template should I use? Available: {names}.',
+        'intro': 'Here is my proposal:',
+        'correction': 'Updated proposal:',
+        'template_explicit': 'template {value}, named in your request',
+        'template_only': 'template {value}, the only usable template',
+        'template_laya': 'template {value}, best match for your request (confidence {p})',
+        'template_kept': 'template {value}, unchanged',
+        'size_explicit': '{cpus} vCPU and {mem} GiB RAM as requested',
+        'size_word': '{cpus} vCPU and {mem} GiB RAM for a "{size}" machine',
+        'size_laya': '{cpus} vCPU and {mem} GiB RAM, judged "{size}" from your request (confidence {p})',
+        'size_template': '{cpus} vCPU and {mem} GiB RAM, the template defaults',
+        'size_kept': '{cpus} vCPU and {mem} GiB RAM, unchanged',
+        'size_clamped': 'reduced to fit the largest host',
+        'disk': '{disk} GiB disk',
+        'disk_raised': '{disk} GiB disk (raised to the template disk size)',
+        'network_explicit': 'network {value}, named in your request',
+        'network_default': 'network {value}, the management network',
+        'network_first': 'network {value}',
+        'sr_explicit': 'storage {value}, named in your request',
+        'sr_template': 'storage {value}, where the template disk already is (fast clone)',
+        'sr_free': 'storage {value}, the most free space ({free} GiB)',
+        'name_explicit': 'name {value}',
+        'name_generated': 'name {value} (generated, tell me if you want another)',
+        'laya_down': 'The local decision model did not answer, so only explicit details were used.',
+        'halted': 'The VM will be created halted after you approve.',
+    },
+    'fr': {
+        'refusal': "Je peux seulement préparer de nouvelles machines virtuelles. Je ne peux pas modifier, démarrer, arrêter ou supprimer une VM existante.",
+        'confirm': "Utilisez le bouton Approuver de la proposition pour continuer, ou dites-moi quoi changer.",
+        'no_template': "Aucun modèle utilisable : l'assistant a besoin d'un modèle avec exactement un disque. Créez-en un dans Xen Orchestra.",
+        'clarify_template': 'Quel modèle utiliser ? Disponibles : {names}.',
+        'intro': 'Voici ma proposition :',
+        'correction': 'Proposition mise à jour :',
+        'template_explicit': 'modèle {value}, cité dans votre demande',
+        'template_only': 'modèle {value}, le seul modèle utilisable',
+        'template_laya': 'modèle {value}, le plus proche de votre demande (confiance {p})',
+        'template_kept': 'modèle {value}, inchangé',
+        'size_explicit': '{cpus} vCPU et {mem} Gio de RAM comme demandé',
+        'size_word': '{cpus} vCPU et {mem} Gio de RAM pour une machine « {size} »',
+        'size_laya': '{cpus} vCPU et {mem} Gio de RAM, taille « {size} » déduite de votre demande (confiance {p})',
+        'size_template': '{cpus} vCPU et {mem} Gio de RAM, les valeurs du modèle',
+        'size_kept': '{cpus} vCPU et {mem} Gio de RAM, inchangés',
+        'size_clamped': "réduit pour tenir sur l'hôte le plus grand",
+        'disk': 'disque de {disk} Gio',
+        'disk_raised': 'disque de {disk} Gio (porté à la taille du disque du modèle)',
+        'network_explicit': 'réseau {value}, cité dans votre demande',
+        'network_default': 'réseau {value}, le réseau de gestion',
+        'network_first': 'réseau {value}',
+        'sr_explicit': 'stockage {value}, cité dans votre demande',
+        'sr_template': 'stockage {value}, où se trouve déjà le disque du modèle (clone rapide)',
+        'sr_free': 'stockage {value}, le plus d\'espace libre ({free} Gio)',
+        'name_explicit': 'nom {value}',
+        'name_generated': 'nom {value} (généré, dites-moi si vous en voulez un autre)',
+        'laya_down': "Le modèle de décision local n'a pas répondu : seuls les détails explicites ont été utilisés.",
+        'halted': 'La VM sera créée arrêtée après votre approbation.',
+    },
+    'ja': {
+        'refusal': '新しい仮想マシンの準備のみ行えます。既存の VM の変更、起動、停止、削除はできません。',
+        'confirm': '進める場合は提案の「承認」ボタンを使ってください。変更点があれば教えてください。',
+        'no_template': '使用できるテンプレートがありません。ディスクを 1 つだけ持つテンプレートが必要です。先に Xen Orchestra で作成してください。',
+        'clarify_template': 'どのテンプレートを使いますか？候補：{names}',
+        'intro': '提案は次のとおりです：',
+        'correction': '更新した提案：',
+        'template_explicit': 'テンプレート {value}（ご指定）',
+        'template_only': 'テンプレート {value}（使用可能な唯一のテンプレート）',
+        'template_laya': 'テンプレート {value}（ご要望に最も近い、信頼度 {p}）',
+        'template_kept': 'テンプレート {value}（変更なし）',
+        'size_explicit': 'vCPU {cpus}、RAM {mem} GiB（ご指定どおり）',
+        'size_word': 'vCPU {cpus}、RAM {mem} GiB（「{size}」サイズ）',
+        'size_laya': 'vCPU {cpus}、RAM {mem} GiB（ご要望から「{size}」と判断、信頼度 {p}）',
+        'size_template': 'vCPU {cpus}、RAM {mem} GiB（テンプレートの既定値）',
+        'size_kept': 'vCPU {cpus}、RAM {mem} GiB（変更なし）',
+        'size_clamped': '最大のホストに収まるよう縮小',
+        'disk': 'ディスク {disk} GiB',
+        'disk_raised': 'ディスク {disk} GiB（テンプレートのディスクサイズに合わせて拡大）',
+        'network_explicit': 'ネットワーク {value}（ご指定）',
+        'network_default': 'ネットワーク {value}（管理ネットワーク）',
+        'network_first': 'ネットワーク {value}',
+        'sr_explicit': 'ストレージ {value}（ご指定）',
+        'sr_template': 'ストレージ {value}（テンプレートのディスクと同じ場所、高速クローン）',
+        'sr_free': 'ストレージ {value}（空き容量が最大、{free} GiB）',
+        'name_explicit': '名前 {value}',
+        'name_generated': '名前 {value}（自動生成。変更する場合はお知らせください）',
+        'laya_down': 'ローカルの判定モデルが応答しなかったため、明示された内容のみを使用しました。',
+        'halted': '承認後、VM は停止状態で作成されます。',
+    },
+}
+SIZE_LABEL = {'en': {k: k for k in SIZES}, 'fr': {'tiny': 'minuscule', 'small': 'petite', 'medium': 'standard', 'large': 'grande'},
+              'ja': {'tiny': '極小', 'small': '小', 'medium': '標準', 'large': '大'}}
+
+
+class LayaUnavailable(RuntimeError):
+    pass
+
+
+def normalize(value):
+    return unicodedata.normalize('NFKC', value).lower()
+
+
+def has_word(text, word):
+    if re.search(r'[　-鿿＀-￯]', word):
+        return word in text
+    return re.search(r'(?<![\w-])' + re.escape(word) + r'(?![\w-])', text) is not None
+
+
+def slug(value, limit=64):
+    result = re.sub(r'-+', '-', re.sub(r'[^a-z0-9-]', '-', normalize(value))).strip('-')
+    return result[:limit].rstrip('-')
+
+
+def mentioned(text, names):
+    """Names written in the request, longest first, so 'LAN 2' wins over 'LAN'."""
+    found = [name for name in sorted(names, key=len, reverse=True) if len(name) >= 2 and has_word(text, normalize(name))]
+    return found[0] if found else None
+
+
+def quantities(text):
+    """Every '<number> <unit>' in the text, with the unit converted to GiB."""
+    units = '|'.join(sorted(map(re.escape, UNIT_GIB), key=len, reverse=True))
+    for match in re.finditer(r'(\d+(?:[.,]\d+)?)\s*(' + units + r')(?![a-z])', text):
+        yield match.start(), match.end(), float(match.group(1).replace(',', '.')) * UNIT_GIB[match.group(2)]
+
+
+def nearest(text, start, end, words):
+    best = None
+    for word in words:
+        for match in re.finditer(re.escape(word), text):
+            distance = start - match.end() if match.end() <= start else match.start() - end
+            if 0 <= distance <= 24 and (best is None or distance < best):
+                best = distance
+    return best
+
+
+def parse_request(text):
+    """Explicit facts only; never guesses. Returns a dict of the fields actually stated."""
+    found = {}
+    cpu = (re.search(r'(\d{1,3})\s*(?:x\s*)?(?:v?cpus?|vcores?|cores?|c[oœ]urs?|processeurs?|threads?|コア|個のcpu)', text)
+           or re.search(r'(?:v?cpus?|コア)\s*(?:[:=x]|を|が|は)?\s*(\d{1,3})', text))
+    if cpu:
+        found['vcpus'] = int(cpu.group(1))
+    memory = disk = None
+    loose = []
+    for start, end, gib in quantities(text):
+        to_memory, to_disk = nearest(text, start, end, MEMORY_WORDS), nearest(text, start, end, DISK_WORDS)
+        if to_memory is not None and (to_disk is None or to_memory <= to_disk) and memory is None:
+            memory = gib
+        elif to_disk is not None and disk is None:
+            disk = gib
+        else:
+            loose.append(gib)
+    # Unlabelled sizes: a small one is memory, a large one is disk.
+    for gib in loose:
+        if memory is None and gib <= 64:
+            memory = gib
+        elif disk is None:
+            disk = gib
+    if memory is not None:
+        found['memory_mb'] = int(round(memory * MIB_PER_GIB))
+    if disk is not None:
+        found['disk_gb'] = int(math.ceil(disk))
+    for size, words in SIZE_WORDS.items():
+        if any(has_word(text, word) for word in words):
+            found['size_word'] = size
+    name = (re.search(r'(?<![\w-])(?:named|called|name it|name|nomm[ée]e?|appel[ée]e?|nom)(?![\w-])\s*[:=]?\s*["“«\'`]?\s*([a-z0-9][\w.-]{0,63})', text)
+            or re.search(r'(?:名前は|名前を|名は)\s*[「『"]?([a-z0-9][\w.-]{0,63})', text)
+            or re.search(r'[「『"“`]([a-z0-9][\w.-]{0,63})[」』"”`]', text))
+    if name and slug(name.group(1)):
+        found['name'] = slug(name.group(1))
+    return found
+
+
+def usable_templates(data):
+    """v1 creates from templates holding exactly one known disk and at least one host."""
+    return [t for t in data['templates'] if isinstance(t.get('disks'), list) and len(t['disks']) == 1 and t['eligible_hosts']]
+
+
+def shortlist(text, templates, limit=10):
+    """Laya accuracy drops past ten options: keep the ten with most word overlap."""
+    if len(templates) <= limit:
+        return templates
+    words = set(re.findall(r'\w{3,}', text))
+    def score(template):
+        return len(words & set(re.findall(r'\w{3,}', normalize(template['name'] + ' ' + template.get('description', '')))))
+    return sorted(templates, key=lambda t: (-score(t), t['name']))[:limit]
+
+
+def loopback_url(value):
+    url = parse.urlsplit(value if isinstance(value, str) else '')
+    try:
+        loopback = url.hostname == 'localhost' or ipaddress.ip_address(url.hostname or '').is_loopback
+    except ValueError:
+        loopback = False
+    if url.scheme != 'http' or not loopback or url.username or url.password or url.query or url.fragment or url.path not in ('', '/'):
+        raise LayaUnavailable('laya_url_not_loopback')
+    return value.rstrip('/')
+
+
+class Laya:
+    """Bounded client for the appliance-local laya-serve. No proxy, no redirect."""
+
+    def __init__(self, config):
+        if not isinstance(config, dict):
+            raise LayaUnavailable('laya_not_configured')
+        self.url = loopback_url(config.get('url'))
+        self.checkpoint = config.get('checkpoint', 'multilingual')
+        self.revision = config.get('revision')
+        self.timeout = float(config.get('timeout', 20))
+        self.key = None
+        if config.get('key_file'):
+            with open(config['key_file'], encoding='ascii') as stream:
+                self.key = stream.read().strip() or None
+        if self.checkpoint not in ('english', 'multilingual') or not isinstance(self.revision, str) or not re.fullmatch('[0-9a-f]{40}', self.revision):
+            raise LayaUnavailable('laya_not_pinned')
+        self.opener = urlrequest.build_opener(urlrequest.ProxyHandler({}))
+
+    def _json(self, path, body=None):
+        headers = {'Accept': 'application/json'}
+        if self.key:
+            headers['Authorization'] = 'Bearer ' + self.key
+        data = None
+        if body is not None:
+            headers['Content-Type'] = 'application/json'
+            data = json.dumps(body, ensure_ascii=False, allow_nan=False).encode()
+        try:
+            with self.opener.open(urlrequest.Request(self.url + path, data=data, headers=headers), timeout=self.timeout) as response:
+                raw = response.read(MAX_RESPONSE + 1)
+        except (error.URLError, OSError, ValueError) as exc:
+            raise LayaUnavailable('laya_transport') from exc
+        if len(raw) > MAX_RESPONSE:
+            raise LayaUnavailable('laya_response_too_large')
+        try:
+            value = json.loads(raw)
+        except ValueError as exc:
+            raise LayaUnavailable('laya_invalid_json') from exc
+        if not isinstance(value, dict):
+            raise LayaUnavailable('laya_invalid_response')
+        return value
+
+    def predict(self, state, questions):
+        health = self._json('/health')
+        if health.get('status') != 'ok' or (health.get('revisions') or {}).get(self.checkpoint, self.revision) != self.revision:
+            raise LayaUnavailable('laya_not_ready')
+        started = time.monotonic()
+        result = self._json('/v1/systemone', {'state': state, 'questions': questions, 'model': self.checkpoint,
+                                              'max_len': 1024, 'head_max_len': 256})
+        answers = result.get('answers')
+        if not isinstance(answers, dict) or set(answers) != set(questions):
+            raise LayaUnavailable('laya_invalid_answers')
+        clean = {}
+        for key, question in questions.items():
+            answer = answers[key]
+            probabilities = answer.get('probabilities') if isinstance(answer, dict) else None
+            if not isinstance(probabilities, dict) or set(probabilities) != set(question['criteria']) or answer.get('choice') not in probabilities:
+                raise LayaUnavailable('laya_invalid_answers')
+            p = probabilities[answer['choice']]
+            if isinstance(p, bool) or not isinstance(p, (int, float)) or not 0 <= p <= 1:
+                raise LayaUnavailable('laya_invalid_answers')
+            clean[key] = {'choice': answer['choice'], 'p': round(float(p), 2)}
+        return clean, int((time.monotonic() - started) * 1000)
+
+
+def questions_for(templates, need_template, need_size, need_intent):
+    questions = {}
+    if need_intent:
+        questions['intent'] = {'type': 'choice', 'instructions': 'What does the user ask for in `request`?',
+                               'criteria': {'create': 'create, build, deploy or set up a new virtual machine',
+                                            'other': 'a question, or a change, deletion, start or stop of an existing machine'}}
+    if need_template:
+        questions['template'] = {'type': 'choice',
+                                 'instructions': 'Which template best matches the operating system or purpose in `request`?',
+                                 'criteria': {t['name']: (t.get('description') or t['name'])[:200] for t in templates}}
+    if need_size:
+        questions['size'] = {'type': 'choice', 'instructions': 'How big should the new machine in `request` be?',
+                             'criteria': {'tiny': 'tiny, minimal, very small', 'small': 'small, light, a little test',
+                                          'medium': 'medium, standard, normal, unspecified',
+                                          'large': 'large, big, powerful, beefy, heavy workload'}}
+    return questions
+
+
+def unique_name(base, taken):
+    base = slug(base, 58) or 'vm'
+    for index in range(1, 1000):
+        candidate = '%s-%02d' % (base, index)
+        if candidate not in taken:
+            return candidate
+    raise ValueError('no free name')
+
+
+def common_hosts(*items):
+    hosts = set(items[0]['eligible_hosts'])
+    for item in items[1:]:
+        hosts &= set(item['eligible_hosts'])
+    return hosts
+
+
+def plan(message, laya_factory=Laya):
+    """Pure decision step. Returns kind, optional spec, localized text and decision facts."""
+    raw, locale = message['request'], message.get('locale') if message.get('locale') in TEXT else 'en'
+    text, words = normalize(raw).strip(), TEXT[message.get('locale') if message.get('locale') in TEXT else 'en']
+    data, previous = message['inventory']['data'], message.get('previous')
+    facts, notes = parse_request(text), []
+    bare = re.sub(r'[\s!.。！、,]+$', '', text)
+    if previous and bare in CONFIRM_ONLY:
+        return {'kind': 'confirm', 'text': words['confirm'], 'decisions': {}}
+    templates = usable_templates(data)
+    if not templates:
+        return {'kind': 'no_template', 'text': words['no_template'], 'decisions': {}}
+    by_name = {t['name']: t for t in templates}
+    named_template = mentioned(text, by_name)
+    overrides = set(facts) | ({'network'} if mentioned(text, [n['name'] for n in data['networks']]) else set()) \
+        | ({'sr'} if mentioned(text, [s['name'] for s in data['srs']]) else set())
+    correction = bool(previous) and previous.get('template') in by_name and not named_template and (
+        any(bare.startswith(prefix) for prefix in CORRECTION_START)
+        or (overrides and not any(has_word(text, word) for word in CREATE_WORDS)))
+    candidates = shortlist(text, templates)
+    need_template = not correction and not named_template and len(templates) > 1
+    need_size = not correction and not {'vcpus', 'memory_mb', 'size_word'} & set(facts)
+    questions = questions_for(candidates, need_template, need_size, not correction)
+    answers, decisions = {}, {}
+    if questions:
+        try:
+            answers, decisions['laya_ms'] = laya_factory(message.get('laya')).predict({'request': raw[:2000]}, questions)
+            decisions['laya'] = answers
+        except (LayaUnavailable, OSError, ValueError) as exc:
+            decisions['laya_error'] = str(exc) if isinstance(exc, LayaUnavailable) else 'laya_unavailable'
+            notes.append(words['laya_down'])
+    intent = answers.get('intent')
+    if intent and intent['choice'] == 'other' and intent['p'] >= 0.5 and not named_template:
+        return {'kind': 'refusal', 'text': words['refusal'], 'decisions': decisions}
+    lines = []
+    # Template
+    if correction:
+        template = by_name[previous['template']]; lines.append(words['template_kept'].format(value=template['name']))
+    elif named_template:
+        template = by_name[named_template]; lines.append(words['template_explicit'].format(value=template['name']))
+    elif len(templates) == 1:
+        template = templates[0]; lines.append(words['template_only'].format(value=template['name']))
+    elif 'template' in answers:
+        template = by_name[answers['template']['choice']]
+        lines.append(words['template_laya'].format(value=template['name'], p=answers['template']['p']))
+    else:
+        names = ', '.join(t['name'] for t in sorted(templates, key=lambda t: t['name']))
+        return {'kind': 'clarify', 'text': ' '.join(notes + [words['clarify_template'].format(names=names)]), 'decisions': decisions}
+    hosts = [h for h in data['hosts'] if h['enabled'] and h['running'] and h['id'] in template['eligible_hosts']]
+    max_cpus = max((h['cpus'] for h in hosts), default=1)
+    max_memory = max((h['memory_free_mb'] for h in hosts), default=0)
+    # Size: explicit numbers, then size words, then Laya, then template defaults.
+    base = previous if correction else {'vcpus': template.get('vcpus') or 1, 'memory_mb': template.get('memory_mb') or 1024}
+    size = facts.get('size_word')
+    if size is None and 'size' in answers and answers['size']['p'] >= 0.6:
+        size = answers['size']['choice']
+    vcpus, memory = base['vcpus'], base['memory_mb']
+    clamped = False
+    if size:
+        vcpus, memory = SIZES[size]
+        if vcpus > max_cpus or memory > max_memory:
+            vcpus, memory = min(vcpus, max_cpus), max(512, min(memory, int(max_memory) // 512 * 512))
+            clamped = True
+    vcpus, memory = facts.get('vcpus', vcpus), facts.get('memory_mb', memory)
+    mem_gib = ('%g' % round(memory / 1024, 1))
+    key = ('size_explicit' if {'vcpus', 'memory_mb'} & set(facts) else 'size_word' if facts.get('size_word')
+           else 'size_laya' if size else 'size_kept' if correction else 'size_template')
+    line = words[key].format(cpus=vcpus, mem=mem_gib, size=SIZE_LABEL[locale].get(size or '', ''), p=answers.get('size', {}).get('p'))
+    lines.append(line + (' (' + words['size_clamped'] + ')' if clamped else ''))
+    # Disk: never smaller than the template disk.
+    template_gb = int(math.ceil(template['disks'][0]['size_bytes'] / 1024 ** 3)) or 1
+    disk_gb = facts.get('disk_gb', previous['disk_gb'] if correction else template_gb)
+    if disk_gb < template_gb:
+        disk_gb = template_gb; lines.append(words['disk_raised'].format(disk=disk_gb))
+    else:
+        lines.append(words['disk'].format(disk=disk_gb))
+    # Network: named, kept, management, then first by name among reachable ones.
+    networks = [n for n in data['networks'] if common_hosts(n, template)]
+    named = mentioned(text, [n['name'] for n in networks])
+    if named:
+        network = named; lines.append(words['network_explicit'].format(value=network))
+    elif correction and previous.get('network') in {n['name'] for n in networks}:
+        network = previous['network']; lines.append(words['network_first'].format(value=network))
+    elif networks:
+        management = [n for n in networks if n.get('management')]
+        pick = sorted(management or networks, key=lambda n: n['name'])[0]
+        network = pick['name']
+        lines.append(words['network_default' if management else 'network_first'].format(value=network))
+    else:
+        network = None
+    # Storage: named, kept, the template's own SR, then the most free space.
+    srs = [s for s in data['srs'] if common_hosts(s, template)]
+    named = mentioned(text, [s['name'] for s in srs])
+    home = next((s for s in srs if s['id'] == template['disks'][0].get('sr_id') and s['free_gb'] >= disk_gb), None)
+    if named:
+        sr = named; lines.append(words['sr_explicit'].format(value=sr))
+    elif correction and previous.get('sr') in {s['name'] for s in srs}:
+        sr = previous['sr']; lines.append(words['sr_explicit'].format(value=sr))
+    elif home:
+        sr = home['name']; lines.append(words['sr_template'].format(value=sr))
+    elif srs:
+        best = max(srs, key=lambda s: (s['free_gb'], s['name']))
+        sr = best['name']; lines.append(words['sr_free'].format(value=sr, free=int(best['free_gb'])))
+    else:
+        sr = None
+    # Name: explicit, kept, else generated from the template and unique in the pool.
+    taken = {vm['name'] for vm in data['vms']}
+    if 'name' in facts:
+        name = facts['name']; lines.append(words['name_explicit'].format(value=name))
+    elif correction:
+        name = previous['name']; lines.append(words['name_explicit'].format(value=name))
+    else:
+        name = unique_name(template['name'], taken); lines.append(words['name_generated'].format(value=name))
+    spec = {'name': name, 'template': template['name'], 'vcpus': vcpus, 'memory_mb': memory, 'disk_gb': disk_gb,
+            'sr': sr or '', 'network': network or '', 'tags': [TAG]}
+    body = '\n'.join(['- ' + item for item in lines])
+    head = words['correction' if correction else 'intro']
+    return {'kind': 'proposal', 'spec': spec, 'correction': correction, 'decisions': decisions,
+            'text': '\n'.join(notes + [head, body, words['halted']])}
+
+
+def main():
+    raw = sys.stdin.buffer.read(MAX_INPUT + 1)
+    try:
+        if len(raw) > MAX_INPUT:
+            raise ValueError('input too large')
+        message = json.loads(raw)
+        if not isinstance(message, dict) or not isinstance(message.get('request'), str) or not 0 < len(message['request']) <= 16384:
+            raise ValueError('invalid request')
+        if not isinstance(message.get('inventory'), dict) or message['inventory'].get('version') != 3:
+            raise ValueError('inventory v3 required')
+        output = {'ok': True, 'result': plan(message)}
+    except Exception:
+        # No request text, inventory or model detail in error output.
+        output = {'ok': False, 'error': 'engine_unavailable'}
+    sys.stdout.write(json.dumps(output, ensure_ascii=False, allow_nan=False) + '\n')
+
+
+if __name__ == '__main__':
+    main()
