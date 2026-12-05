@@ -318,12 +318,42 @@ status = "active"
 dependencies = ['240-appliance-theme-feedback']
 
 [[patches]]
-id = "270-xoa-hl-assistant-api"
-description = "Authenticated, optional propose-only assistant decisions and cancellation"
+id = "270-recover-account-terminal-check"
+description = "Stop the account recovery command with a clear message when no terminal is attached (xcp-hl#369)"
+target = "packages/xo-server/src/recover-account-cli.mjs"
+upstream_commit = "e281c536d3b1e97ccfb3b0826f91b7dbb6c4478c"
+applies_to = ["5.113.2"]
+maintainer = "vagrantin"
+status = "active"
+dependencies = []
+
+[[patches]]
+id = "280-recover-account-rename"
+description = "Rename a provider-linked recovered account with a '-recovery' suffix so the next provider sign-in creates a fresh unprivileged account instead of silently relinking it (xcp-hl#424, option C)"
+target = "packages/xo-server/src/recover-account-cli.mjs"
+upstream_commit = "e281c536d3b1e97ccfb3b0826f91b7dbb6c4478c"
+applies_to = ["5.113.2"]
+maintainer = "vagrantin"
+status = "active"
+dependencies = ["270-recover-account-terminal-check"]
+
+[[patches]]
+id = "290-no-default-admin"
+description = "Create the first account from the captured deployment credentials and never import the default admin credentials (xcp-hl#389, xcp-hl#388)"
+target = "packages/xo-server/src/xo-mixins/subjects.mjs"
+upstream_commit = "e281c536d3b1e97ccfb3b0826f91b7dbb6c4478c"
+applies_to = ["5.113.2"]
+maintainer = "vagrantin"
+status = "active"
+dependencies = []
+
+[[patches]]
+id = "300-xoa-hl-assistant-api"
+description = "Authenticated, optional assistant API: chat turns, decisions and cancellation"
 target = "packages/xo-server/src/api/xoaAssistant.mjs"
 upstream_commit = "e281c536d3b1e97ccfb3b0826f91b7dbb6c4478c"
 applies_to = ["5.113.2"]
 maintainer = "vagrantin"
 status = "active"
 dependencies = []
-notes = "Lazy-load optional RPM; administrator and XO connection binding; no chat worker or live creation enabled"
+notes = "Lazy-loads the optional RPM; administrator and XO connection binding"
