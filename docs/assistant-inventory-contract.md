@@ -1,7 +1,11 @@
 # Authoritative inventory contract
 
-The proposal component in `SOURCES/xoa-hl-proposals.py` uses version 2 snapshots.
-It still has **no creation path**. This contract supersedes the original
+The proposal component in `SOURCES/xoa-hl-proposals.py` accepts version 2 and
+version 3 snapshots. The XO adapter produces version 3, which adds per template
+`disks` (`userdevice`, `size_bytes`, `sr_id`, or `null` when unknown), `vcpus`,
+`memory_mb` and `description`, and per network `management`. With version 3 the
+store rejects templates without exactly one known disk, and disks smaller than
+the template disk, before anything can be approved. This contract supersedes the original
 history-only fixture in the initial propose-only PR (#57).
 
 A trusted adapter supplies `version: 2`, `complete: true`, `observed_at` in Unix

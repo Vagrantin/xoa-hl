@@ -1,5 +1,11 @@
 # Chat controller and authenticated host contract
 
+> Update 2026-12-05: the panel is mounted. `SOURCES/assistant-ui/app.mjs` is the
+> host: a same-origin page served by xo-server at `/xoa-hl-assistant/` (signed-in
+> users only) that signs in with the XO session cookie and calls `xoaAssistant.*`.
+> Patch `310-xoa-hl-assistant-page` embeds it under **New > VM assistant**, shown
+> only while the package is installed. Replies are one-shot, not token streams.
+
 `SOURCES/assistant-ui/chat.mjs` adds request input, incremental replies and Stop
 to the existing EN/FR/JA propose-only panel. The synthetic preview exercises the
 form and full-specification decisions. Assets are packaged, but no XO route is

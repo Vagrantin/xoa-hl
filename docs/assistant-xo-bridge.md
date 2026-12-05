@@ -15,15 +15,20 @@ a separate reviewed policy because the pin's object collection is global.
 
 | API | Browser parameters | Result |
 | --- | --- | --- |
-| `xoaAssistant.getState` | none | Package enabled state; `chat_available: false`, `live_execution_available: false` |
+| `xoaAssistant.getState` | none | `installed`, `enabled`, `chat_available`, `live_execution_available`, `mode`; non-admins get `installed: false` |
+| `xoaAssistant.setEnabled` | `enabled` | The on/off switch; rewrites only `enabled` in `/etc/xoa-hl/assistant.json` |
+| `xoaAssistant.send` | `text`, `locale` | One chat turn: reply text, and a validated proposal or a rejection reason. Never creates |
 | `xoaAssistant.getProposal` | `id` | A plan owned by this authenticated user and XO connection |
-| `xoaAssistant.decideProposal` | `id`, `decision` (`approve`/`reject`) | Authoritative updated propose-only state |
+| `xoaAssistant.decideProposal` | `id`, `decision` (`approve`/`reject`) | Updated state; a live plan is created through `vm.create` and returns `created` or `failed` |
 | `xoaAssistant.cancel` | none | Acknowledgment after durable revocation and worker cleanup |
 
 No public endpoint accepts a specification, inventory, owner/session, private
 turn ID or state-file path. Approve reads [fresh inventory](assistant-xo-adapter.md)
 through XO, then applies the store's immutable plan checks. It still records
-`approved_dry_run`, `created: false`. Reject needs no platform read. Reconcile a
+`approved_dry_run`, `created: false` unless the plan was proposed with
+`live_creation` on, in which case the bridge runs XO's `vm.create` on the
+approver's connection and records the outcome (see [assistant-laya.md](assistant-laya.md)).
+Reject needs no platform read. Reconcile a
 lost decision response with `getProposal`; never automatically retry a decision.
 
 ## Private supervisor contract

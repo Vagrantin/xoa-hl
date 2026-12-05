@@ -1,4 +1,9 @@
-# Propose-only approval state (#86)
+# Proposal and approval state (#86)
+
+> Update 2026-12-05: proposals can now be created in `live` mode (config
+> `live_creation`). Approval then moves the plan to `executing`, the XO bridge
+> calls `vm.create`, and `complete()` records `created` with the VM ID or
+> `failed`. Propose-only behaviour below is unchanged. See [assistant-laya.md](assistant-laya.md).
 
 This is the deterministic state component for #80 Phase 3: record a validated
 proposal, present it, then record approval or rejection. **It has no VM execution
