@@ -1,0 +1,142 @@
+diff --git a/packages/xo-web/src/common/intl/locales/fr.js b/packages/xo-web/src/common/intl/locales/fr.js
+index f18bdb560..da9cc2d27 100644
+--- a/packages/xo-web/src/common/intl/locales/fr.js
++++ b/packages/xo-web/src/common/intl/locales/fr.js
+@@ -3885,6 +3885,7 @@ export default {
+ 
+   // XOA-HL appliance updates
+   settingsXoaHlUpdatesPage: 'Mises à jour XOA-HL',
++  xoaAssistantPage: 'Assistant VM',
+   xoaHlAutomaticUpdates: 'Mises à jour automatiques',
+   xoaHlAutomaticUpdatesConfirm: 'Je comprends que les mises à jour sans intervention peuvent redémarrer des services et nécessiter un redémarrage de l\'appliance.',
+   xoaHlAutomaticUpdatesDisabled: 'L\'installation automatique est désactivée par défaut.',
+diff --git a/packages/xo-web/src/common/intl/locales/ja.js b/packages/xo-web/src/common/intl/locales/ja.js
+index b4e3074de..95c4cc5a8 100644
+--- a/packages/xo-web/src/common/intl/locales/ja.js
++++ b/packages/xo-web/src/common/intl/locales/ja.js
+@@ -7612,6 +7612,7 @@ export default {
+ 
+   // XOA-HL appliance updates
+   settingsXoaHlUpdatesPage: 'XOA-HL のアップデート',
++  xoaAssistantPage: 'VM アシスタント',
+   xoaHlAutomaticUpdates: '自動アップデート',
+   xoaHlAutomaticUpdatesConfirm: '自動アップデートによってサービスが再起動し、アプライアンスの再起動が必要になる場合があることを理解しました。',
+   xoaHlAutomaticUpdatesDisabled: '自動インストールは初期設定では無効です。',
+diff --git a/packages/xo-web/src/common/intl/messages.js b/packages/xo-web/src/common/intl/messages.js
+index 4050659f9..d872a4ad7 100644
+--- a/packages/xo-web/src/common/intl/messages.js
++++ b/packages/xo-web/src/common/intl/messages.js
+@@ -254,6 +254,7 @@ const messages = {
+   settingsCloudConfigsPage: 'Cloud configs',
+   settingsIpsPage: 'IPs',
+   settingsXoaHlUpdatesPage: 'XOA-HL Updates',
++  xoaAssistantPage: 'VM assistant',
+   xoaHlSourceBannerThanks: 'Thank you for using XOA-HL!',
+   xoaHlSourceBannerDocumentation: 'Documentation is available here',
+   xoaHlAboutTitle: 'XOA-HL',
+diff --git a/packages/xo-web/src/common/xo/index.js b/packages/xo-web/src/common/xo/index.js
+index 93a8ba38e..71641ce31 100644
+--- a/packages/xo-web/src/common/xo/index.js
++++ b/packages/xo-web/src/common/xo/index.js
+@@ -920,6 +920,8 @@ export const exportConfig = () =>
+ // XOA-HL --------------------------------------------------------------------
+ 
+ export const getXoaHlVersion = () => _call('xoaHl.getVersion')
++// Optional assistant package: absent or non-admin callers get installed: false.
++export const getXoaAssistantState = () => _call('xoaAssistant.getState')
+ export const getXoaHlHostVersions = host => _call('xoaHl.getHostVersions', { id: resolveId(host) })
+ export const getXoaHlVmVersion = () => _call('xoaHl.getVmVersion')
+ export const checkXoaHlUpdate = () => _call('xoaHl.checkForUpdate')
+diff --git a/packages/xo-web/src/xo-app/assistant/index.js b/packages/xo-web/src/xo-app/assistant/index.js
+new file mode 100644
+index 000000000..efb2347e2
+--- /dev/null
++++ b/packages/xo-web/src/xo-app/assistant/index.js
+@@ -0,0 +1,30 @@
++import _ from 'intl'
++import Icon from 'icon'
++import Page from '../page'
++import React from 'react'
++import { Container, Row, Col } from 'grid'
++
++const HEADER = (
++  <Container>
++    <Row>
++      <Col mediumSize={12}>
++        <h2>
++          <Icon icon='menu-new-vm' /> {_('xoaAssistantPage')}
++        </h2>
++      </Col>
++    </Row>
++  </Container>
++)
++
++// The assistant UI ships in the optional xoa-hl-assistant package; xo-server serves it after sign-in.
++const Assistant = () => (
++  <Page header={HEADER} title='xoaAssistantPage' formatTitle>
++    <iframe
++      src='/xoa-hl-assistant/index.html'
++      title='xoa-hl-assistant'
++      style={{ border: 0, width: '100%', minHeight: 'calc(100vh - 10rem)' }}
++    />
++  </Page>
++)
++
++export default Assistant
+diff --git a/packages/xo-web/src/xo-app/index.js b/packages/xo-web/src/xo-app/index.js
+index a930dbc14..b26d97167 100644
+--- a/packages/xo-web/src/xo-app/index.js
++++ b/packages/xo-web/src/xo-app/index.js
+@@ -29,6 +29,7 @@ import { Container, Row, Col } from 'grid'
+ // } from 'react-key-handler'
+ 
+ import About from './about'
++import Assistant from './assistant'
+ import Backup from './backup'
+ import Dashboard from './dashboard'
+ import Home from './home'
+@@ -120,6 +121,7 @@ export const ICON_POOL_LICENSE = {
+ 
+ @routes('home', {
+   about: About,
++  assistant: Assistant,
+   backup: Backup,
+   'backup-ng/*': {
+     onEnter: ({ location }, replace) => replace(location.pathname.replace('/backup-ng', '/backup')),
+diff --git a/packages/xo-web/src/xo-app/menu/index.js b/packages/xo-web/src/xo-app/menu/index.js
+index 6c3dad26b..de5e00894 100644
+--- a/packages/xo-web/src/xo-app/menu/index.js
++++ b/packages/xo-web/src/xo-app/menu/index.js
+@@ -11,6 +11,7 @@ import { NotificationTag } from '../xoa/notifications'
+ import { addSubscriptions, connectStore, getXoaPlan, noop } from 'utils'
+ import {
+   connect,
++  getXoaAssistantState,
+   signOut,
+   subscribeHostMissingPatches,
+   subscribeNotifications,
+@@ -100,6 +101,11 @@ export default class Menu extends Component {
+     this._updateMissingPatchesSubscriptions()
+     this._updateProxiesSubscriptions()
+     this._fetchGuiRoutes()
++    // The entry exists only while the optional assistant package is installed.
++    getXoaAssistantState().then(
++      ({ installed }) => this.setState({ assistantInstalled: installed === true }),
++      noop
++    )
+   }
+ 
+   componentWillUnmount() {
+@@ -554,6 +560,12 @@ export default class Menu extends Component {
+             icon: 'menu-new-vm',
+             label: 'newVmPage',
+           },
++          isAdmin &&
++            this.state.assistantInstalled && {
++              to: '/assistant',
++              icon: 'menu-new-vm',
++              label: 'xoaAssistantPage',
++            },
+           isAdmin && { to: '/new/sr', icon: 'menu-new-sr', label: 'newSrPage' },
+           isPoolAdmin && {
+             to: '/new/network',

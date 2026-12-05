@@ -25,3 +25,10 @@
 .xoa-assistant__input:focus-visible { outline: 3px solid #d99934; outline-offset: 2px; }
 .xoa-assistant__connection-status { overflow-wrap: anywhere; line-height: 1.5; }
 @media (max-width: 480px) { .xoa-assistant__fields { grid-template-columns: 1fr; gap: .25rem; } .xoa-assistant__fields dd { margin-bottom: .65rem; } }
+.xoa-assistant-page { max-width: 52rem; margin: 0 auto; padding: 1.5rem; color: #203442; font: 15px system-ui, sans-serif; }
+.xoa-assistant-page__title { margin: 0 0 1rem; font-size: 1.5rem; }
+.xoa-assistant-page__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
+.xoa-assistant-page__bar[hidden] { display: none; }
+.xoa-assistant-page__mode { margin: 0; font-weight: 600; }
+.xoa-assistant-page__toggle { padding: .5rem .9rem; border: 1px solid #879eac; border-radius: .35rem; background: #fff; font: inherit; cursor: pointer; }
+.xoa-assistant-page__notice { padding: .8rem 1rem; background: #f4f7f9; border-radius: .5rem; line-height: 1.5; }

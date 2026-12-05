@@ -357,3 +357,14 @@ maintainer = "vagrantin"
 status = "active"
 dependencies = []
 notes = "Lazy-loads the optional RPM; administrator and XO connection binding"
+
+[[patches]]
+id = "310-xoa-hl-assistant-page"
+description = "VM assistant page and New menu entry, shown only while the optional assistant package is installed (xcp-hl#87)"
+target = "packages/xo-web/src/xo-app/assistant/index.js"
+upstream_commit = "e281c536d3b1e97ccfb3b0826f91b7dbb6c4478c"
+applies_to = ["5.113.2"]
+maintainer = "vagrantin"
+status = "active"
+dependencies = ["300-xoa-hl-assistant-api"]
+notes = "Embeds the package's same-origin page; XO itself is unchanged when the package is absent"

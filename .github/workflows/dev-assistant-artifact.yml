@@ -1,0 +1,78 @@
+name: Dev artifact - XOA-HL assistant (no release)
+
+# Test RPMs for the #80 assistant, for a lab appliance only. Never signed,
+# released, tagged or published. Its name differs from "Build xoa-hl" so
+# pages-repo.yml (workflow_run on that name) never fires for it.
+on:
+  push:
+    branches:
+      - 't3/261113-epic-80-nl-vm-assistant'
+
+permissions:
+  contents: read
+
+jobs:
+  rpms:
+    # Opt-in per push: only a commit whose message carries [artifact] builds.
+    if: contains(github.event.head_commit.message, '[artifact]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build patched XO in the AlmaLinux 9 builder
+        run: |
+          docker build -t xoa-hl-builder -f container/Containerfile container/
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE/patches:/build/patches" \
+            -v "$GITHUB_WORKSPACE/out:/build/out" \
+            -v "$GITHUB_WORKSPACE/scripts:/build/scripts" \
+            -v "$GITHUB_WORKSPACE/UPSTREAM_XO:/build/UPSTREAM_XO:ro" \
+            xoa-hl-builder bash /build/scripts/build-xo.sh
+
+      - name: Build the unsigned xoa-hl RPM
+        run: |
+          set -euo pipefail
+          VERSION=$(cat out/VERSION)
+          cp LICENSE SOURCES/xoa-hl-LICENSE
+          cp "out/xoa-hl-${VERSION}.tar.gz" "SOURCES/xoa-hl-${VERSION}.tar.gz"
+          docker run --rm -v "$GITHUB_WORKSPACE:/build/repo" xoa-hl-builder bash -c "
+            mkdir -p /root/rpmbuild/{BUILD,BUILDROOT,RPMS,SPECS,SRPMS}
+            rpmbuild --define '_version ${VERSION}' \
+                     --define '_release 0.dev${{ github.run_number }}' \
+                     --define '_shortcommit $(git rev-parse --short HEAD)' \
+                     --define '_sourcedir /build/repo/SOURCES' \
+                     --define '_rpmdir /build/repo/out/rpms' \
+                     -bb /build/repo/SPECS/xoa-hl.spec
+          "
+
+      - name: Build the optional assistant RPMs
+        run: |
+          set -euo pipefail
+          mkdir -p out/goose
+          python3 scripts/fetch-goose-runtime.py --output out/goose/goose-x86_64-unknown-linux-musl.tar.bz2
+          docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro" -v "$GITHUB_WORKSPACE/out:/out" almalinux:9 bash -euc '
+            dnf -qy install rpm-build tar bzip2
+            S=/root/rpmbuild/SOURCES; mkdir -p $S
+            cp /out/goose/goose-x86_64-unknown-linux-musl.tar.bz2 /repo/GOOSE_RUNTIME.json $S/
+            cp /repo/SOURCES/goose-LICENSE /repo/SOURCES/xoa-hl-assistant.json /repo/SOURCES/xoa-hl-mcp-*.mjs $S/
+            cp /repo/SOURCES/xoa-hl-run-read-chat.py /repo/SOURCES/xoa-hl-read-chat.recipe.json $S/
+            cp /repo/SOURCES/xoa-hl-proposals.py /repo/SOURCES/xoa-hl-create-vm.schema.json /repo/SOURCES/xoa-hl-create-mcp.py $S/
+            cp /repo/SOURCES/xoa-hl-xo-inventory.mjs /repo/SOURCES/xoa-hl-xo-bridge.mjs /repo/SOURCES/xoa-hl-proposal-command.py $S/
+            cp /repo/SOURCES/xoa-hl-vm-create-params.mjs /repo/SOURCES/xoa-hl-laya-engine.py /repo/SOURCES/xoa-hl-laya-serve.py $S/
+            cp /repo/SOURCES/xoa-hl-laya-setup.sh /repo/SOURCES/xoa-hl-laya.service /repo/SOURCES/xo-server-assistant.toml $S/
+            cp /repo/SOURCES/laya/requirements.lock $S/laya-requirements.lock
+            cp /repo/SOURCES/laya/checkpoint.sha256 $S/laya-checkpoint.sha256
+            for f in panel chat locales app main; do cp /repo/SOURCES/assistant-ui/$f.mjs $S/assistant-$f.mjs; done
+            cp /repo/SOURCES/assistant-ui/panel.css $S/assistant-panel.css
+            cp /repo/SOURCES/assistant-ui/index.html $S/assistant-index.html
+            cp /repo/LICENSE $S/xoa-hl-LICENSE
+            rpmbuild -bb /repo/SPECS/xoa-hl-goose.spec
+            mkdir -p /out/rpms && find /root/rpmbuild/RPMS -name "*.rpm" -exec cp {} /out/rpms/ \;
+          '
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xoa-hl-assistant-dev-rpms
+          path: out/rpms/**/*.rpm
+          retention-days: 5

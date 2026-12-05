@@ -31,6 +31,17 @@ Source15:       assistant-chat.mjs
 Source16:       xoa-hl-xo-inventory.mjs
 Source17:       xoa-hl-proposal-command.py
 Source18:       xoa-hl-xo-bridge.mjs
+Source19:       xoa-hl-vm-create-params.mjs
+Source20:       xoa-hl-laya-engine.py
+Source21:       assistant-app.mjs
+Source22:       assistant-main.mjs
+Source23:       assistant-index.html
+Source24:       xoa-hl-laya-setup.sh
+Source25:       xoa-hl-laya.service
+Source26:       laya-requirements.lock
+Source27:       laya-checkpoint.sha256
+Source28:       xo-server-assistant.toml
+Source29:       xoa-hl-laya-serve.py
 
 %description
 Pinned upstream goose CLI for experimental local XOA-HL assistant work.
@@ -38,16 +49,16 @@ Installed separately from the XOA-HL payload, disabled by default, without
 models, credentials, a daemon or an automatic start action.
 
 %package -n xoa-hl-assistant
-Summary:        Disabled local read-only assistant entry point for XOA-HL
+Summary:        Optional VM assistant for XOA-HL, disabled by default
 License:        AGPLv3
-Requires:       xoa-hl-goose = %{version}-%{release}
 Requires:       python3
 Requires:       (nodejs >= 2:24 with nodejs < 2:25)
 
 %description -n xoa-hl-assistant
-Local operator entry point with a bounded read-only MCP proxy and explicit
-goose Approve configuration. No model, MCP dependency, service or UI is
-automatically installed or enabled. Complete local configuration is required.
+Plain-language VM proposals for XOA-HL administrators, decided by a local Laya
+model and created only after human approval. Installs the assistant page, the
+XO bridge, the Laya setup command and a disabled loopback service. No model is
+downloaded and nothing is enabled until an administrator runs the setup.
 
 %prep
 %setup -q -c -T
@@ -70,22 +81,36 @@ install -D -m 644 %{SOURCE6} %{buildroot}/usr/libexec/xoa-hl/assistant/xoa-hl-mc
 install -D -m 644 %{SOURCE7} %{buildroot}/usr/libexec/xoa-hl/assistant/xoa-hl-read-chat.recipe.json
 install -D -m 644 %{SOURCE9} %{buildroot}/usr/libexec/xoa-hl/assistant/xoa-hl-create-vm.schema.json
 install -D -m 644 %{SOURCE10} %{buildroot}/usr/libexec/xoa-hl/assistant/xoa-hl-proposals.py
-install -D -m 644 %{SOURCE11} %{buildroot}/usr/share/xoa-hl/assistant-ui/panel.mjs
-install -D -m 644 %{SOURCE12} %{buildroot}/usr/share/xoa-hl/assistant-ui/locales.mjs
+# Served by xo-server, whose static handler knows .js but not .mjs: rename and fix imports.
+for pair in %{SOURCE11}:panel %{SOURCE12}:locales %{SOURCE15}:chat %{SOURCE21}:app %{SOURCE22}:main; do
+  sed "s/\.mjs'/.js'/g" "${pair%%:*}" > assistant-${pair##*:}.js
+  install -D -m 644 assistant-${pair##*:}.js %{buildroot}/usr/share/xoa-hl/assistant-ui/${pair##*:}.js
+done
 install -D -m 644 %{SOURCE13} %{buildroot}/usr/share/xoa-hl/assistant-ui/panel.css
+install -D -m 644 %{SOURCE23} %{buildroot}/usr/share/xoa-hl/assistant-ui/index.html
 install -D -m 644 %{SOURCE14} %{buildroot}/usr/libexec/xoa-hl/assistant/xoa-hl-create-mcp.py
-install -D -m 644 %{SOURCE15} %{buildroot}/usr/share/xoa-hl/assistant-ui/chat.mjs
 install -D -m 644 %{SOURCE16} %{buildroot}/usr/libexec/xoa-hl/assistant/xoa-hl-xo-inventory.mjs
 install -D -m 644 %{SOURCE17} %{buildroot}/usr/libexec/xoa-hl/assistant/xoa-hl-proposal-command.py
 install -D -m 644 %{SOURCE18} %{buildroot}/usr/libexec/xoa-hl/assistant/xoa-hl-xo-bridge.mjs
+install -D -m 644 %{SOURCE19} %{buildroot}/usr/libexec/xoa-hl/assistant/xoa-hl-vm-create-params.mjs
+install -D -m 644 %{SOURCE20} %{buildroot}/usr/libexec/xoa-hl/assistant/xoa-hl-laya-engine.py
+install -D -m 755 %{SOURCE24} %{buildroot}/usr/libexec/xoa-hl/assistant/xoa-hl-laya-setup
+install -D -m 644 %{SOURCE29} %{buildroot}/usr/libexec/xoa-hl/assistant/xoa-hl-laya-serve.py
+# Unit template only; xoa-hl-laya-setup installs it when an administrator opts in.
+install -D -m 644 %{SOURCE25} %{buildroot}/usr/share/xoa-hl/laya/xoa-hl-laya.service
+install -D -m 644 %{SOURCE26} %{buildroot}/usr/share/xoa-hl/laya/requirements.lock
+install -D -m 644 %{SOURCE27} %{buildroot}/usr/share/xoa-hl/laya/checkpoint.sha256
+install -D -m 644 %{SOURCE28} %{buildroot}/etc/xo-server/config.z-xoa-hl-assistant.toml
 
 %files
 %license LICENSE
 /usr/libexec/xoa-hl/goose
 /usr/share/xoa-hl/goose/runtime.json
-%config(noreplace) /etc/xoa-hl/assistant.json
 
 %files -n xoa-hl-assistant
 %license PROJECT-LICENSE
 /usr/libexec/xoa-hl/assistant
 /usr/share/xoa-hl/assistant-ui
+/usr/share/xoa-hl/laya
+%config(noreplace) /etc/xoa-hl/assistant.json
+%config(noreplace) /etc/xo-server/config.z-xoa-hl-assistant.toml

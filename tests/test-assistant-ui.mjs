@@ -126,3 +126,25 @@ test('connection failure never becomes a successful approval', async () => {
 test('locale dictionaries stay complete', () => {
   for (const locale of ['fr', 'ja']) assert.deepEqual(Object.keys(messages[locale]).sort(), Object.keys(messages.en).sort())
 })
+
+test('live proposal says approval creates the VM and shows the created VM', async () => {
+  const live = plan({ mode: 'live', live_execution_available: true })
+  const ui = setup({ onDecision: async () => ({ ...live, status: 'created', created: true, vm_id: 'vm-1234' }) })
+  assert.equal(ui.panel.showProposal(live), true)
+  assert.ok(ui.document.body.textContent.includes(messages.en.liveNotice))
+  ui.approve.click(); await flush()
+  assert.equal(ui.status.textContent, messages.en.created)
+  assert.ok(ui.document.body.textContent.includes('vm-1234'))
+  assert.equal(ui.approve.disabled, true)
+  ui.panel.destroy()
+})
+
+test('creation claims that do not match the mode are refused', () => {
+  const ui = setup()
+  for (const bad of [plan({ status: 'created', created: true }), plan({ status: 'executing' }), plan({ created: true }),
+    plan({ mode: 'live', live_execution_available: true, status: 'approved_dry_run' }), plan({ mode: 'live' }),
+    plan({ mode: 'live', live_execution_available: true, vm_id: 'vm-1' })]) {
+    assert.equal(ui.panel.showProposal(bad), false)
+  }
+  ui.panel.destroy()
+})

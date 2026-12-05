@@ -1,11 +1,16 @@
 import { messages, language } from './locales.mjs'
 
 const FIELDS = ['name', 'template', 'vcpus', 'memory_mb', 'disk_gb', 'host', 'sr', 'network', 'tags']
-const STATUSES = new Set(['pending', 'approved_dry_run', 'rejected', 'expired', 'invalidated', 'superseded'])
+const STATUSES = new Set(['pending', 'approved_dry_run', 'rejected', 'expired', 'invalidated', 'superseded', 'executing', 'created', 'failed'])
+const LIVE_ONLY = new Set(['executing', 'created', 'failed'])
 function validProposal(value) {
-  if (!value || value.mode !== 'propose_only' || value.created !== false || value.live_execution_available !== false ||
-      typeof value.id !== 'string' || value.id.length < 16 || !/^[a-f0-9]{64}$/.test(value.digest) ||
-      !Number.isFinite(value.expires_at) || !STATUSES.has(value.status) || !value.spec) return false
+  if (!value || !['propose_only', 'live'].includes(value.mode) || typeof value.id !== 'string' || value.id.length < 16 ||
+      !/^[a-f0-9]{64}$/.test(value.digest) || !Number.isFinite(value.expires_at) || !STATUSES.has(value.status) || !value.spec) return false
+  // Only a live plan can report creation, and only a created plan may claim a VM.
+  const live = value.mode === 'live'
+  if (value.live_execution_available !== live || value.created !== (value.status === 'created') ||
+      (!live && LIVE_ONLY.has(value.status)) || (live && value.status === 'approved_dry_run')) return false
+  if (value.vm_id !== undefined && (value.status !== 'created' || typeof value.vm_id !== 'string')) return false
   if (Object.keys(value.spec).some(key => !FIELDS.includes(key))) return false
   for (const key of FIELDS.filter(k => k !== 'tags')) {
     if (!Object.hasOwn(value.spec, key)) return false
@@ -36,7 +41,8 @@ export function createAssistantPanel({ document, locale = 'en', enabled = false,
   const log = node('div', 'xoa-assistant__log')
   log.setAttribute('role', 'log'); log.setAttribute('aria-live', 'polite')
   const card = node('section', 'xoa-assistant__proposal'); card.hidden = true
-  card.append(node('h3', '', text.proposal), node('p', 'xoa-assistant__notice', text.proposeOnly))
+  const notice = node('p', 'xoa-assistant__notice', text.proposeOnly)
+  card.append(node('h3', '', text.proposal), notice)
   const fields = node('dl', 'xoa-assistant__fields')
   const status = node('p', 'xoa-assistant__status'); status.setAttribute('role', 'status')
   const actions = node('div', 'xoa-assistant__actions')
@@ -51,7 +57,7 @@ export function createAssistantPanel({ document, locale = 'en', enabled = false,
     if (proposal.status === 'pending' && clock() >= proposal.expires_at * 1000) proposal.status = 'expired'
     const available = proposal.status === 'pending' && !busy && decisionEnabled
     approve.disabled = reject.disabled = !available
-    if (busy) status.textContent = text.busy
+    if (busy) status.textContent = proposal.mode === 'live' ? text.creating : text.busy
     else status.textContent = text[proposal.status] ?? text.unavailable
   }
   const clearProposal = () => {
@@ -66,6 +72,7 @@ export function createAssistantPanel({ document, locale = 'en', enabled = false,
     }
     proposal = JSON.parse(JSON.stringify(value))
     card.hidden = false; fields.replaceChildren()
+    notice.textContent = proposal.mode === 'live' ? text.liveNotice : text.proposeOnly
     for (const key of FIELDS) {
       if (key === 'tags' && !proposal.spec.tags?.length) continue
       fields.append(node('dt', '', text[key]), node('dd', '', key === 'tags' ? proposal.spec.tags.join(', ') : String(proposal.spec[key])))
@@ -85,6 +92,7 @@ export function createAssistantPanel({ document, locale = 'en', enabled = false,
       if (!validProposal(updated) || updated.id !== current || updated.digest !== proposal.digest ||
           FIELDS.some(key => JSON.stringify(updated.spec[key]) !== JSON.stringify(proposal.spec[key])) || updated.status === 'pending') throw new Error('Invalid decision response')
       proposal = JSON.parse(JSON.stringify(updated)); busy = false; refresh()
+      if (proposal.vm_id) fields.append(node('dt', '', text.vm_id), node('dd', '', proposal.vm_id))
     } catch {
       if (destroyed || generation !== version || proposal?.id !== current) return
       busy = false; refresh()

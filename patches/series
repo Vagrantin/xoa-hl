@@ -30,3 +30,4 @@ xoa-hl-update-api.patch
 280-recover-account-rename.patch
 290-no-default-admin.patch
 300-xoa-hl-assistant-api.patch
+310-xoa-hl-assistant-page.patch

@@ -1,0 +1,3 @@
+# Optional XOA-HL assistant page. http.mounts are served only after XO sign-in.
+[http.mounts]
+'/xoa-hl-assistant' = '/usr/share/xoa-hl/assistant-ui'

@@ -15,6 +15,10 @@ on:
       - 'SOURCES/xoa-hl-xo-bridge.mjs'
       - 'SOURCES/xoa-hl-vm-create-params.mjs'
       - 'SOURCES/xoa-hl-proposal-command.py'
+      - 'SOURCES/xoa-hl-laya-*'
+      - 'SOURCES/laya/**'
+      - 'SOURCES/xo-server-assistant.toml'
+      - 'patches/310-xoa-hl-assistant-page.patch'
       - 'patches/300-xoa-hl-assistant-api.patch'
       - 'SOURCES/xoa-hl-create-mcp.py'
       - 'SOURCES/xoa-hl-create-vm.schema.json'
@@ -46,6 +50,7 @@ jobs:
           node --test tests/test-assistant-bridge.mjs
           node --test tests/test-assistant-vm-create-params.mjs
           python3 tests/test-assistant-proposal-command.py
+          python3 tests/test-assistant-laya-engine.py
           ASSISTANT_REQUIRE_SOCKET_TEST=1 python3 tests/test-assistant-create-mcp.py
           node --test tests/test-assistant-read.mjs
       - name: Test localized approval component
@@ -53,6 +58,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/xoa-ui-tests" --ignore-scripts --no-audit --no-fund linkedom@0.18.12
           ASSISTANT_DOM_MODULE="$RUNNER_TEMP/xoa-ui-tests/node_modules/linkedom" node --test tests/test-assistant-ui.mjs
           ASSISTANT_DOM_MODULE="$RUNNER_TEMP/xoa-ui-tests/node_modules/linkedom" node --test tests/test-assistant-chat.mjs
+          ASSISTANT_DOM_MODULE="$RUNNER_TEMP/xoa-ui-tests/node_modules/linkedom" node --test tests/test-assistant-page.mjs
       - name: Fetch checksum-verified released binary
         run: |
           mkdir -p out/goose
@@ -75,6 +81,13 @@ jobs:
             cp /repo/SOURCES/xoa-hl-create-mcp.py /root/rpmbuild/SOURCES/
             cp /repo/SOURCES/xoa-hl-xo-inventory.mjs /root/rpmbuild/SOURCES/
             cp /repo/SOURCES/xoa-hl-xo-bridge.mjs /repo/SOURCES/xoa-hl-proposal-command.py /root/rpmbuild/SOURCES/
+            cp /repo/SOURCES/xoa-hl-vm-create-params.mjs /repo/SOURCES/xoa-hl-laya-engine.py /repo/SOURCES/xoa-hl-laya-setup.sh /repo/SOURCES/xoa-hl-laya.service /repo/SOURCES/xoa-hl-laya-serve.py /root/rpmbuild/SOURCES/
+            cp /repo/SOURCES/laya/requirements.lock /root/rpmbuild/SOURCES/laya-requirements.lock
+            cp /repo/SOURCES/laya/checkpoint.sha256 /root/rpmbuild/SOURCES/laya-checkpoint.sha256
+            cp /repo/SOURCES/xo-server-assistant.toml /root/rpmbuild/SOURCES/
+            cp /repo/SOURCES/assistant-ui/app.mjs /root/rpmbuild/SOURCES/assistant-app.mjs
+            cp /repo/SOURCES/assistant-ui/main.mjs /root/rpmbuild/SOURCES/assistant-main.mjs
+            cp /repo/SOURCES/assistant-ui/index.html /root/rpmbuild/SOURCES/assistant-index.html
             cp /repo/SOURCES/assistant-ui/panel.mjs /root/rpmbuild/SOURCES/assistant-panel.mjs
             cp /repo/SOURCES/assistant-ui/chat.mjs /root/rpmbuild/SOURCES/assistant-chat.mjs
             cp /repo/SOURCES/assistant-ui/locales.mjs /root/rpmbuild/SOURCES/assistant-locales.mjs
@@ -87,16 +100,20 @@ jobs:
             test "$(rpm -qp --qf "%{PAYLOADCOMPRESSOR}" "$pkg")" = xz
             test -z "$(rpm -qp --scripts "$pkg")"
             test -z "$(rpm -qp --scripts "$assistant")"
-            ! rpm -qlp "$pkg" | grep -E "systemd|node_modules|models/"
+            if rpm -qlp "$pkg" | grep -E "systemd|node_modules|models/"; then exit 1; fi
             # Payload-only installation in a fresh container. XOA-HL is not
             # installed here; this is not an appliance integration test.
             rpm -i --nodeps "$pkg" "$assistant"
             test "$(/usr/libexec/xoa-hl/goose --version | xargs)" = 1.56.0
-            ! readelf -l /usr/libexec/xoa-hl/goose | grep INTERP
+            if readelf -l /usr/libexec/xoa-hl/goose | grep INTERP; then exit 1; fi
             python3 -c "import json; assert json.load(open(\"/etc/xoa-hl/assistant.json\"))[\"enabled\"] is False"
             if python3 /usr/libexec/xoa-hl/assistant/xoa-hl-run-read-chat.py --request-file /missing --state-dir /tmp/disabled-state; then exit 1; else test "$?" = 3; fi
             test ! -e /tmp/disabled-state
             printf "%s" "{}" | python3 /usr/libexec/xoa-hl/assistant/xoa-hl-proposal-command.py | python3 -c "import json,sys; assert json.load(sys.stdin)[\"ok\"] is False"
+            printf "%s" "{}" | python3 -I /usr/libexec/xoa-hl/assistant/xoa-hl-laya-engine.py | python3 -c "import json,sys; assert json.load(sys.stdin)[\"ok\"] is False"
+            if grep -rlF .mjs /usr/share/xoa-hl/assistant-ui; then exit 1; fi
+            test -f /usr/share/xoa-hl/assistant-ui/main.js -a -f /usr/share/xoa-hl/assistant-ui/index.html
+            if rpm -qlp "$assistant" | grep -E "^/usr/lib/systemd|^/etc/systemd"; then exit 1; fi
             cp "$pkg" "$assistant" /out/
           '
       - uses: actions/upload-artifact@v4
