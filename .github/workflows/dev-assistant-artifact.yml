@@ -49,6 +49,8 @@ jobs:
       - name: Build the optional assistant RPMs
         run: |
           set -euo pipefail
+          # The builder container writes out/ as root.
+          sudo chown -R "$(id -u):$(id -g)" out
           mkdir -p out/goose
           python3 scripts/fetch-goose-runtime.py --output out/goose/goose-x86_64-unknown-linux-musl.tar.bz2
           docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro" -v "$GITHUB_WORKSPACE/out:/out" almalinux:9 bash -euc '
