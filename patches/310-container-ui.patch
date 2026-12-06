@@ -1,8 +1,8 @@
 diff --git a/packages/xo-web/src/common/intl/locales/es.js b/packages/xo-web/src/common/intl/locales/es.js
-index d7a520ef7..39d3a2f88 100644
+index d7a520ef7..3882f0b7f 100644
 --- a/packages/xo-web/src/common/intl/locales/es.js
 +++ b/packages/xo-web/src/common/intl/locales/es.js
-@@ -8,6 +8,75 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,76 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -34,6 +34,7 @@ index d7a520ef7..39d3a2f88 100644
 +  containersEnvironmentHelp: "Environment: one KEY=value per line. Avoid secrets; administrators and API logs may expose these values.",
 +  containersRestartPolicy: "Restart policy",
 +  containersList: "Containers",
++  containersCount: "Containers",
 +  containersStatus: "Status",
 +  containersActions: "Actions",
 +  containersStart: "Start",
@@ -78,7 +79,7 @@ index d7a520ef7..39d3a2f88 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -1681,7 +1750,6 @@ export default {
+@@ -1681,7 +1751,6 @@ export default {
    consoleTabName: 'Consola',
  
    // Original text: 'Container'
@@ -87,10 +88,10 @@ index d7a520ef7..39d3a2f88 100644
    // Original text: "Snapshots"
    snapshotsTabName: 'Snapshots',
 diff --git a/packages/xo-web/src/common/intl/locales/fa.js b/packages/xo-web/src/common/intl/locales/fa.js
-index 9eef7e1dc..ba4050ae6 100644
+index 9eef7e1dc..e5f8aa546 100644
 --- a/packages/xo-web/src/common/intl/locales/fa.js
 +++ b/packages/xo-web/src/common/intl/locales/fa.js
-@@ -7,6 +7,75 @@ addLocaleData(reactIntlData)
+@@ -7,6 +7,76 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -122,6 +123,7 @@ index 9eef7e1dc..ba4050ae6 100644
 +  containersEnvironmentHelp: "Environment: one KEY=value per line. Avoid secrets; administrators and API logs may expose these values.",
 +  containersRestartPolicy: "Restart policy",
 +  containersList: "Containers",
++  containersCount: "Containers",
 +  containersStatus: "Status",
 +  containersActions: "Actions",
 +  containersStart: "Start",
@@ -166,7 +168,7 @@ index 9eef7e1dc..ba4050ae6 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -2171,7 +2240,6 @@ export default {
+@@ -2171,7 +2241,6 @@ export default {
    consoleTabName: 'کنسول',
  
    // Original text: 'Container'
@@ -175,10 +177,10 @@ index 9eef7e1dc..ba4050ae6 100644
    // Original text: 'Snapshots'
    snapshotsTabName: 'اسنپ شات ها',
 diff --git a/packages/xo-web/src/common/intl/locales/fr.js b/packages/xo-web/src/common/intl/locales/fr.js
-index f18bdb560..c371e0837 100644
+index f18bdb560..f09f6fa6c 100644
 --- a/packages/xo-web/src/common/intl/locales/fr.js
 +++ b/packages/xo-web/src/common/intl/locales/fr.js
-@@ -8,6 +8,75 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,76 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -210,6 +212,7 @@ index f18bdb560..c371e0837 100644
 +  containersEnvironmentHelp: "Environnement : CLÉ=valeur par ligne. Évitez les secrets : administrateurs et journaux API peuvent exposer ces valeurs.",
 +  containersRestartPolicy: "Politique de redémarrage",
 +  containersList: "Conteneurs",
++  containersCount: "Conteneurs",
 +  containersStatus: "État",
 +  containersActions: "Actions",
 +  containersStart: "Démarrer",
@@ -254,7 +257,7 @@ index f18bdb560..c371e0837 100644
    xhlAppearance: "Apparence",
    xhlTheme: "Thème",
    xhlColorMode: "Mode de couleur",
-@@ -1737,7 +1806,6 @@ export default {
+@@ -1737,7 +1807,6 @@ export default {
    consoleTabName: 'Console',
  
    // Original text: "Container"
@@ -263,10 +266,10 @@ index f18bdb560..c371e0837 100644
    // Original text: "Snapshots"
    snapshotsTabName: 'Instantanés',
 diff --git a/packages/xo-web/src/common/intl/locales/he.js b/packages/xo-web/src/common/intl/locales/he.js
-index d1849df8a..aaf7462d7 100644
+index d1849df8a..4ebc781c7 100644
 --- a/packages/xo-web/src/common/intl/locales/he.js
 +++ b/packages/xo-web/src/common/intl/locales/he.js
-@@ -8,6 +8,75 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,76 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -298,6 +301,7 @@ index d1849df8a..aaf7462d7 100644
 +  containersEnvironmentHelp: "Environment: one KEY=value per line. Avoid secrets; administrators and API logs may expose these values.",
 +  containersRestartPolicy: "Restart policy",
 +  containersList: "Containers",
++  containersCount: "Containers",
 +  containersStatus: "Status",
 +  containersActions: "Actions",
 +  containersStart: "Start",
@@ -342,7 +346,7 @@ index d1849df8a..aaf7462d7 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -1420,7 +1489,6 @@ export default {
+@@ -1420,7 +1490,6 @@ export default {
    consoleTabName: undefined,
  
    // Original text: 'Container'
@@ -351,10 +355,10 @@ index d1849df8a..aaf7462d7 100644
    // Original text: 'Snapshots'
    snapshotsTabName: undefined,
 diff --git a/packages/xo-web/src/common/intl/locales/hu.js b/packages/xo-web/src/common/intl/locales/hu.js
-index 51db6bf79..f0c58d59f 100644
+index 51db6bf79..28dcd08be 100644
 --- a/packages/xo-web/src/common/intl/locales/hu.js
 +++ b/packages/xo-web/src/common/intl/locales/hu.js
-@@ -8,6 +8,75 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,76 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -386,6 +390,7 @@ index 51db6bf79..f0c58d59f 100644
 +  containersEnvironmentHelp: "Environment: one KEY=value per line. Avoid secrets; administrators and API logs may expose these values.",
 +  containersRestartPolicy: "Restart policy",
 +  containersList: "Containers",
++  containersCount: "Containers",
 +  containersStatus: "Status",
 +  containersActions: "Actions",
 +  containersStart: "Start",
@@ -430,7 +435,7 @@ index 51db6bf79..f0c58d59f 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -1619,7 +1688,6 @@ export default {
+@@ -1619,7 +1689,6 @@ export default {
    consoleTabName: 'Konzol',
  
    // Original text: "Container"
@@ -439,10 +444,10 @@ index 51db6bf79..f0c58d59f 100644
    // Original text: "Snapshots"
    snapshotsTabName: 'Pillanatképek',
 diff --git a/packages/xo-web/src/common/intl/locales/it.js b/packages/xo-web/src/common/intl/locales/it.js
-index f6e3c2f01..46e0fdc39 100644
+index f6e3c2f01..c1dca9b07 100644
 --- a/packages/xo-web/src/common/intl/locales/it.js
 +++ b/packages/xo-web/src/common/intl/locales/it.js
-@@ -8,6 +8,75 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,76 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -474,6 +479,7 @@ index f6e3c2f01..46e0fdc39 100644
 +  containersEnvironmentHelp: "Environment: one KEY=value per line. Avoid secrets; administrators and API logs may expose these values.",
 +  containersRestartPolicy: "Restart policy",
 +  containersList: "Containers",
++  containersCount: "Containers",
 +  containersStatus: "Status",
 +  containersActions: "Actions",
 +  containersStart: "Start",
@@ -518,7 +524,7 @@ index f6e3c2f01..46e0fdc39 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -2559,7 +2628,6 @@ export default {
+@@ -2559,7 +2629,6 @@ export default {
    consoleTabName: 'Consolle',
  
    // Original text: 'Container'
@@ -527,10 +533,10 @@ index f6e3c2f01..46e0fdc39 100644
    // Original text: 'Snapshots'
    snapshotsTabName: 'Istantanei',
 diff --git a/packages/xo-web/src/common/intl/locales/ja.js b/packages/xo-web/src/common/intl/locales/ja.js
-index b4e3074de..03c6a2edf 100644
+index b4e3074de..d8c97081b 100644
 --- a/packages/xo-web/src/common/intl/locales/ja.js
 +++ b/packages/xo-web/src/common/intl/locales/ja.js
-@@ -8,6 +8,75 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,76 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -562,6 +568,7 @@ index b4e3074de..03c6a2edf 100644
 +  containersEnvironmentHelp: "環境変数：1行に KEY=value。管理者やAPIログに表示される可能性があるため秘密情報を入力しないでください。",
 +  containersRestartPolicy: "再起動ポリシー",
 +  containersList: "コンテナー一覧",
++  containersCount: "コンテナー",
 +  containersStatus: "状態",
 +  containersActions: "操作",
 +  containersStart: "起動",
@@ -582,31 +589,31 @@ index b4e3074de..03c6a2edf 100644
 +  containersDone: "処理が完了しました。次の更新で表示が反映されます。",
 +  containersVmCpus: "vCPU 数",
 +  containersVmMemory: "メモリ (MiB)",
-+  containersReserved: "実行中のコンテナによる予約",
-+  containersReservedHelp: "予約は、実行中のコンテナの上限の合計です",
-+  containersOvercommitted: "実行中のコンテナは、この VM が持つ以上の CPU またはメモリを使用できます。上限を下げるか、VM のリソースを増やしてください",
-+  containersCreateHelp: "イメージがない場合は先にダウンロードされ、その後コンテナが自動的に起動します。各コンテナは CPU とメモリの上限内に制限されます。",
-+  containersDownloading: "ダウンロードを開始しました。準備ができるとコンテナが一覧に表示されます。",
++  containersReserved: "実行中のコンテナーによる予約",
++  containersReservedHelp: "予約は、実行中のコンテナーの上限の合計です",
++  containersOvercommitted: "実行中のコンテナーは、この VM が持つ以上の CPU またはメモリを使用できます。上限を下げるか、VM のリソースを増やしてください",
++  containersCreateHelp: "イメージがない場合は先にダウンロードされ、その後コンテナーが自動的に起動します。各コンテナーは CPU とメモリの上限内に制限されます。",
++  containersDownloading: "ダウンロードを開始しました。準備ができるとコンテナーが一覧に表示されます。",
 +  containersDownloadRunning: "ダウンロード中",
 +  containersDownloadFailed: "ダウンロードに失敗しました",
 +  containersDismiss: "閉じる",
-+  containersPullHelp: "イメージを更新するには再度ダウンロードし、新しいバージョンを使うにはコンテナを作り直してください。",
++  containersPullHelp: "イメージを更新するには再度ダウンロードし、新しいバージョンを使うにはコンテナーを作り直してください。",
 +  containersGetStarted: "はじめに",
-+  containersStepDeploy: "下のフォームから Docker VM をデプロイします。コンテナ専用の通常の VM です。",
-+  containersStepRun: "最初のコンテナを実行します。名前とイメージ (例: nginx:alpine) を指定してください。",
++  containersStepDeploy: "下のフォームから Docker VM をデプロイします。コンテナー専用の通常の VM です。",
++  containersStepRun: "最初のコンテナーを実行します。名前とイメージ (例: nginx:alpine) を指定してください。",
 +  containersOrphans: "未使用のアクセスキー",
 +  containersOrphansHelp: "これらのキーは、XOA-HL から見えなくなった Docker VM のものです。プールが切断されているだけの場合は残してください。削除したキーは復元できません。",
-+  containersOrphansWarning: "これらのアクセスキーを削除しますか？ VM がまだ存在する場合、XOA-HL はそのコンテナを二度と管理できなくなります。",
++  containersOrphansWarning: "これらのアクセスキーを削除しますか？ VM がまだ存在する場合、XOA-HL はそのコンテナーを二度と管理できなくなります。",
 +  containersVmStopped: "停止中または接続不可",
 +  containersDisabled: "このアプライアンスでは Docker VM の管理が無効になっています。管理者がアプライアンスのコンソールから有効にできます。コンテナーガイドを参照してください。",
-+  containersDashboard: "Docker コンテナ",
-+  containersDashboardRunning: "個のコンテナが実行中",
++  containersDashboard: "Docker コンテナー",
++  containersDashboardRunning: "個のコンテナーが実行中",
 +  containersDashboardVms: "台の Docker VM に接続可能",
 +  containersLoad: "負荷",
    xhlAppearance: "外観",
    xhlTheme: "テーマ",
    xhlColorMode: "カラーモード",
-@@ -3237,7 +3306,6 @@ export default {
+@@ -3237,7 +3307,6 @@ export default {
    consoleTabName: 'コンソール',
  
    // Original text: "Container"
@@ -615,10 +622,10 @@ index b4e3074de..03c6a2edf 100644
    // Original text: "Snapshots"
    snapshotsTabName: 'スナップショット',
 diff --git a/packages/xo-web/src/common/intl/locales/pl.js b/packages/xo-web/src/common/intl/locales/pl.js
-index ed17a4f42..a4caf501c 100644
+index ed17a4f42..6a3d373dd 100644
 --- a/packages/xo-web/src/common/intl/locales/pl.js
 +++ b/packages/xo-web/src/common/intl/locales/pl.js
-@@ -8,6 +8,75 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,76 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -650,6 +657,7 @@ index ed17a4f42..a4caf501c 100644
 +  containersEnvironmentHelp: "Environment: one KEY=value per line. Avoid secrets; administrators and API logs may expose these values.",
 +  containersRestartPolicy: "Restart policy",
 +  containersList: "Containers",
++  containersCount: "Containers",
 +  containersStatus: "Status",
 +  containersActions: "Actions",
 +  containersStart: "Start",
@@ -694,7 +702,7 @@ index ed17a4f42..a4caf501c 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -1423,7 +1492,6 @@ export default {
+@@ -1423,7 +1493,6 @@ export default {
    consoleTabName: 'Konsola',
  
    // Original text: "Container"
@@ -703,10 +711,10 @@ index ed17a4f42..a4caf501c 100644
    // Original text: "Snapshots"
    snapshotsTabName: 'Snapshoty',
 diff --git a/packages/xo-web/src/common/intl/locales/pt.js b/packages/xo-web/src/common/intl/locales/pt.js
-index b9c85346f..b95517457 100644
+index b9c85346f..db6ee9813 100644
 --- a/packages/xo-web/src/common/intl/locales/pt.js
 +++ b/packages/xo-web/src/common/intl/locales/pt.js
-@@ -8,6 +8,75 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,76 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -738,6 +746,7 @@ index b9c85346f..b95517457 100644
 +  containersEnvironmentHelp: "Environment: one KEY=value per line. Avoid secrets; administrators and API logs may expose these values.",
 +  containersRestartPolicy: "Restart policy",
 +  containersList: "Containers",
++  containersCount: "Containers",
 +  containersStatus: "Status",
 +  containersActions: "Actions",
 +  containersStart: "Start",
@@ -782,7 +791,7 @@ index b9c85346f..b95517457 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -1421,7 +1490,6 @@ export default {
+@@ -1421,7 +1491,6 @@ export default {
    consoleTabName: 'Console',
  
    // Original text: 'Container'
@@ -791,10 +800,10 @@ index b9c85346f..b95517457 100644
    // Original text: "Snapshots"
    snapshotsTabName: 'Snapshots',
 diff --git a/packages/xo-web/src/common/intl/locales/ru.js b/packages/xo-web/src/common/intl/locales/ru.js
-index 0ed00994f..4582d6e13 100644
+index 0ed00994f..c1ca1914b 100644
 --- a/packages/xo-web/src/common/intl/locales/ru.js
 +++ b/packages/xo-web/src/common/intl/locales/ru.js
-@@ -8,6 +8,75 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,76 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -826,6 +835,7 @@ index 0ed00994f..4582d6e13 100644
 +  containersEnvironmentHelp: "Environment: one KEY=value per line. Avoid secrets; administrators and API logs may expose these values.",
 +  containersRestartPolicy: "Restart policy",
 +  containersList: "Containers",
++  containersCount: "Containers",
 +  containersStatus: "Status",
 +  containersActions: "Actions",
 +  containersStart: "Start",
@@ -870,7 +880,7 @@ index 0ed00994f..4582d6e13 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -3206,7 +3275,6 @@ export default {
+@@ -3206,7 +3276,6 @@ export default {
    consoleTabName: 'Консоль',
  
    // Original text: "Container"
@@ -879,10 +889,10 @@ index 0ed00994f..4582d6e13 100644
    // Original text: "Snapshots"
    snapshotsTabName: 'Снимки',
 diff --git a/packages/xo-web/src/common/intl/locales/sv.js b/packages/xo-web/src/common/intl/locales/sv.js
-index c94110715..5cd58882c 100644
+index c94110715..2a2063e8c 100644
 --- a/packages/xo-web/src/common/intl/locales/sv.js
 +++ b/packages/xo-web/src/common/intl/locales/sv.js
-@@ -8,6 +8,75 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,76 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -914,6 +924,7 @@ index c94110715..5cd58882c 100644
 +  containersEnvironmentHelp: "Environment: one KEY=value per line. Avoid secrets; administrators and API logs may expose these values.",
 +  containersRestartPolicy: "Restart policy",
 +  containersList: "Containers",
++  containersCount: "Containers",
 +  containersStatus: "Status",
 +  containersActions: "Actions",
 +  containersStart: "Start",
@@ -958,7 +969,7 @@ index c94110715..5cd58882c 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -1681,7 +1750,6 @@ export default {
+@@ -1681,7 +1751,6 @@ export default {
    consoleTabName: 'Konsol',
  
    // Original text: 'Container'
@@ -967,10 +978,10 @@ index c94110715..5cd58882c 100644
    // Original text: "Snapshots"
    snapshotsTabName: 'Snapshots',
 diff --git a/packages/xo-web/src/common/intl/locales/tr.js b/packages/xo-web/src/common/intl/locales/tr.js
-index caf4a85ab..67c8e46cd 100644
+index caf4a85ab..7769c40c9 100644
 --- a/packages/xo-web/src/common/intl/locales/tr.js
 +++ b/packages/xo-web/src/common/intl/locales/tr.js
-@@ -8,6 +8,75 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,76 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -1002,6 +1013,7 @@ index caf4a85ab..67c8e46cd 100644
 +  containersEnvironmentHelp: "Environment: one KEY=value per line. Avoid secrets; administrators and API logs may expose these values.",
 +  containersRestartPolicy: "Restart policy",
 +  containersList: "Containers",
++  containersCount: "Containers",
 +  containersStatus: "Status",
 +  containersActions: "Actions",
 +  containersStart: "Start",
@@ -1046,7 +1058,7 @@ index caf4a85ab..67c8e46cd 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -2158,7 +2227,6 @@ export default {
+@@ -2158,7 +2228,6 @@ export default {
    consoleTabName: 'Konsol',
  
    // Original text: "Container"
@@ -1055,10 +1067,10 @@ index caf4a85ab..67c8e46cd 100644
    // Original text: "Snapshots"
    snapshotsTabName: "Snapshot'lar",
 diff --git a/packages/xo-web/src/common/intl/locales/zh.js b/packages/xo-web/src/common/intl/locales/zh.js
-index 7e01975dc..d93454324 100644
+index 7e01975dc..2c3a87bf0 100644
 --- a/packages/xo-web/src/common/intl/locales/zh.js
 +++ b/packages/xo-web/src/common/intl/locales/zh.js
-@@ -8,6 +8,75 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,76 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -1090,6 +1102,7 @@ index 7e01975dc..d93454324 100644
 +  containersEnvironmentHelp: "Environment: one KEY=value per line. Avoid secrets; administrators and API logs may expose these values.",
 +  containersRestartPolicy: "Restart policy",
 +  containersList: "Containers",
++  containersCount: "Containers",
 +  containersStatus: "Status",
 +  containersActions: "Actions",
 +  containersStart: "Start",
@@ -1135,10 +1148,10 @@ index 7e01975dc..d93454324 100644
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
 diff --git a/packages/xo-web/src/common/intl/messages.js b/packages/xo-web/src/common/intl/messages.js
-index 4050659f9..ae84d128f 100644
+index 4050659f9..bbb93c2b5 100644
 --- a/packages/xo-web/src/common/intl/messages.js
 +++ b/packages/xo-web/src/common/intl/messages.js
-@@ -4,6 +4,75 @@
+@@ -4,6 +4,76 @@
  const forEach = require('lodash/forEach')
  
  const messages = {
@@ -1170,6 +1183,7 @@ index 4050659f9..ae84d128f 100644
 +  containersEnvironmentHelp: "Environment: one KEY=value per line. Avoid secrets; administrators and API logs may expose these values.",
 +  containersRestartPolicy: "Restart policy",
 +  containersList: "Containers",
++  containersCount: "Containers",
 +  containersStatus: "Status",
 +  containersActions: "Actions",
 +  containersStart: "Start",
@@ -1214,7 +1228,7 @@ index 4050659f9..ae84d128f 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -1363,7 +1432,6 @@ const messages = {
+@@ -1363,7 +1433,6 @@ const messages = {
    generalTabName: 'General',
    statsTabName: 'Stats',
    consoleTabName: 'Console',
@@ -1235,7 +1249,7 @@ index 93a8ba38e..39aa71197 100644
 +export const containerCall = (operation, params) => _call('containers.' + operation, params)
 diff --git a/packages/xo-web/src/xo-app/containers/dashboard-card.js b/packages/xo-web/src/xo-app/containers/dashboard-card.js
 new file mode 100644
-index 000000000..422a97be3
+index 000000000..fac7bccaa
 --- /dev/null
 +++ b/packages/xo-web/src/xo-app/containers/dashboard-card.js
 @@ -0,0 +1,112 @@
@@ -1339,7 +1353,7 @@ index 000000000..422a97be3
 +          <table className='table'>
 +            <thead>
 +              <tr>
-+                {['Host', 'List', 'Load', 'Memory', 'Disk', 'Reserved'].map(key => (
++                {['Host', 'Count', 'Load', 'Memory', 'Disk', 'Reserved'].map(key => (
 +                  <th key={key}>{_('containers' + key)}</th>
 +                ))}
 +              </tr>
@@ -1353,10 +1367,10 @@ index 000000000..422a97be3
 +}
 diff --git a/packages/xo-web/src/xo-app/containers/index.js b/packages/xo-web/src/xo-app/containers/index.js
 new file mode 100644
-index 000000000..df7966fc2
+index 000000000..6259f831b
 --- /dev/null
 +++ b/packages/xo-web/src/xo-app/containers/index.js
-@@ -0,0 +1,630 @@
+@@ -0,0 +1,651 @@
 +import _ from 'intl'
 +import Component from 'base-component'
 +import Icon from 'icon'
@@ -1378,6 +1392,13 @@ index 000000000..df7966fc2
 +    </option>
 +  ))
 +const only = values => (values.length === 1 ? values[0].id : '')
++// XO 5 spacing helpers are mr-1/mt-1; fields wrap in one aligned row.
++const ROW = { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: '0.5rem 1rem' }
++const FIELD = { flex: '1 1 8rem', maxWidth: '18rem', marginBottom: '0.5rem' }
++const WIDE = { ...FIELD, flexBasis: '100%', maxWidth: '40rem' }
++const FULL = { width: '100%', boxSizing: 'border-box' }
++// The theme renders summary as a block, which hides its disclosure arrow.
++const SUMMARY = { display: 'list-item', cursor: 'pointer' }
 +
 +@connectStore(() => {
 +  const templates = createGetObjectsOfType('VM-template')
@@ -1599,19 +1620,26 @@ index 000000000..df7966fc2
 +    }
 +    this._perform(operation, params)
 +  }
-+  _input(key, title, type = 'text', attrs = {}) {
++  _input(key, title, type = 'text', attrs = {}, style = FIELD) {
 +    return (
-+      <label className='m-r-1'>
++      <label style={style}>
 +        {title}
-+        <input className='form-control' type={type} value={this.state[key]} onChange={this._set(key)} {...attrs} />
++        <input
++          className='form-control'
++          style={FULL}
++          type={type}
++          value={this.state[key]}
++          onChange={this._set(key)}
++          {...attrs}
++        />
 +      </label>
 +    )
 +  }
 +  _select(key, title, values, value, onChange = this._set(key)) {
 +    return (
-+      <label className='m-r-1'>
++      <label style={FIELD}>
 +        {title}
-+        <select className='form-control' required value={value} onChange={onChange}>
++        <select className='form-control' style={FULL} required value={value} onChange={onChange}>
 +          <option value=''>{_('containersChoose')}</option>
 +          {options(values)}
 +        </select>
@@ -1638,23 +1666,25 @@ index 000000000..df7966fc2
 +    return (
 +      <form onSubmit={this._deploy}>
 +        <fieldset disabled={s.busy}>
-+          {props.templates.length > 1 &&
-+            this._select('template', _('containersTemplate'), props.templates, placement.template, e =>
-+              this.setState({ template: e.target.value, sr: '', network: '' })
-+            )}
-+          {this._input('vmName', _('containersName'), 'text', {
-+            required: true,
-+            maxLength: 63,
-+            // Same rule as the server: letters, digits, space, dot, dash, underscore.
-+            pattern: '[A-Za-z0-9_ .\\-]{1,63}',
-+          })}
-+          {this._input('vmCpus', _('containersVmCpus'), 'number', { required: true, min: 1, max: 32 })}
-+          {this._input('vmMemory', _('containersVmMemory'), 'number', { required: true, min: 1024, max: 131072 })}
-+          {this._select('sr', _('containersStorage'), placement.srs, placement.sr)}
-+          {this._select('network', _('containersNetwork'), placement.networks, placement.network)}
++          <div style={ROW}>
++            {props.templates.length > 1 &&
++              this._select('template', _('containersTemplate'), props.templates, placement.template, e =>
++                this.setState({ template: e.target.value, sr: '', network: '' })
++              )}
++            {this._input('vmName', _('containersName'), 'text', {
++              required: true,
++              maxLength: 63,
++              // Same rule as the server: letters, digits, space, dot, dash, underscore.
++              pattern: '[A-Za-z0-9_ .\\-]{1,63}',
++            })}
++            {this._input('vmCpus', _('containersVmCpus'), 'number', { required: true, min: 1, max: 32 })}
++            {this._input('vmMemory', _('containersVmMemory'), 'number', { required: true, min: 1024, max: 131072 })}
++            {this._select('sr', _('containersStorage'), placement.srs, placement.sr)}
++            {this._select('network', _('containersNetwork'), placement.networks, placement.network)}
++          </div>
 +          <details>
-+            <summary>{_('containersAdvanced')}</summary>
-+            {this._input('administratorKey', _('containersAdministratorKey'), 'text', { maxLength: 8192 })}
++            <summary style={SUMMARY}>{_('containersAdvanced')}</summary>
++            {this._input('administratorKey', _('containersAdministratorKey'), 'text', { maxLength: 8192 }, WIDE)}
 +          </details>
 +          <p className='text-muted'>{_('containersDeploymentHelp')}</p>
 +          <button className='btn btn-primary' type='submit'>
@@ -1694,7 +1724,7 @@ index 000000000..df7966fc2
 +            </span>
 +          </Col>
 +        </Row>
-+        <p className='text-muted m-t-1'>
++        <p className='text-muted mt-1'>
 +          {_(over ? 'containersOvercommitted' : 'containersReservedHelp')} · {data.address} · Docker{' '}
 +          {host.dockerVersion}
 +        </p>
@@ -1705,29 +1735,31 @@ index 000000000..df7966fc2
 +    const s = this.state
 +    return (
 +      <form onSubmit={this._create}>
-+        {this._input('name', _('containersName'), 'text', {
-+          required: true,
-+          pattern: '[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}',
-+          placeholder: 'web',
-+        })}
-+        {this._input('image', _('containersImage'), 'text', { required: true, placeholder: 'nginx:alpine' })}
-+        {this._input('cpus', _('containersCpus'), 'number', {
-+          required: true,
-+          min: 0.1,
-+          step: 0.1,
-+          max: data.host.cpus,
-+        })}
-+        {this._input('memoryMiB', _('containersMemoryLimit'), 'number', {
-+          required: true,
-+          min: 16,
-+          max: Math.max(16, mib(data.host.memoryTotal) - 256),
-+        })}
++        <div style={ROW}>
++          {this._input('name', _('containersName'), 'text', {
++            required: true,
++            pattern: '[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}',
++            placeholder: 'web',
++          })}
++          {this._input('image', _('containersImage'), 'text', { required: true, placeholder: 'nginx:alpine' })}
++          {this._input('cpus', _('containersCpus'), 'number', {
++            required: true,
++            min: 0.1,
++            step: 0.1,
++            max: data.host.cpus,
++          })}
++          {this._input('memoryMiB', _('containersMemoryLimit'), 'number', {
++            required: true,
++            min: 16,
++            max: Math.max(16, mib(data.host.memoryTotal) - 256),
++          })}
++        </div>
 +        <details>
-+          <summary>{_('containersAdvanced')}</summary>
++          <summary style={SUMMARY}>{_('containersAdvanced')}</summary>
 +          {['ports', 'volumes', 'environment'].map(key => (
 +            <label className='d-block' key={key}>
 +              {_('containers' + key[0].toUpperCase() + key.slice(1) + 'Help')}
-+              <textarea className='form-control' rows='3' value={s[key]} onChange={this._set(key)} />
++              <textarea className='form-control' style={FULL} rows='3' value={s[key]} onChange={this._set(key)} />
 +            </label>
 +          ))}
 +          <label>
@@ -1799,7 +1831,7 @@ index 000000000..df7966fc2
 +                    {(running ? ['stop', 'restart', 'logs'] : ['start', 'logs', 'remove']).map(op => (
 +                      <button
 +                        type='button'
-+                        className='btn btn-sm btn-secondary m-r-1'
++                        className='btn btn-sm btn-secondary mr-1'
 +                        key={op}
 +                        onClick={() =>
 +                          op === 'remove' ? this._remove(op, { vm, id: c.ID }) : this._perform(op, { vm, id: c.ID })
@@ -1827,10 +1859,12 @@ index 000000000..df7966fc2
 +            this._perform('pull', { vm, image: this.state.pullImage.trim() })
 +          }}
 +        >
-+          {this._input('pullImage', _('containersImage'), 'text', { required: true })}
-+          <button className='btn btn-secondary' type='submit'>
-+            {_('containersPull')}
-+          </button>
++          <div style={ROW}>
++            {this._input('pullImage', _('containersImage'), 'text', { required: true })}
++            <button className='btn btn-secondary' style={{ marginBottom: '0.5rem' }} type='submit'>
++              {_('containersPull')}
++            </button>
++          </div>
 +        </form>
 +        <p className='text-muted'>{_('containersPullHelp')}</p>
 +        <table className='table'>
@@ -1911,26 +1945,27 @@ index 000000000..df7966fc2
 +          <div>
 +            {props.hosts.length > 1 && this._select('vm', _('containersHost'), props.hosts, vm, this._selectHost)}
 +            {vm && (
-+              <span>
++              <div className='mb-1'>
++                {props.hosts.length === 1 && <strong className='mr-1'>{props.hosts[0].name_label}</strong>}
 +                <button type='button' disabled={s.busy} className='btn btn-secondary' onClick={this._refresh}>
 +                  <Icon icon='refresh' /> {_('containersRefresh')}
 +                </button>
-+                <Link className='m-l-1' to={'/vms/' + vm}>
++                <Link className='ml-1' to={'/vms/' + vm}>
 +                  {_('containersVmDetails')}
 +                </Link>
-+              </span>
++              </div>
 +            )}
 +            {s.unreachable && (
-+              <p role='alert' className='alert alert-warning m-t-1'>
++              <p role='alert' className='alert alert-warning mt-1'>
 +                {s.unreachable}
 +              </p>
 +            )}
 +            {data && this._renderResources(data)}
 +            {noTemplate ? (
-+              props.hosts.length > 0 && <p className='text-muted m-t-1'>{_('containersTemplateHelp')}</p>
++              props.hosts.length > 0 && <p className='text-muted mt-1'>{_('containersTemplateHelp')}</p>
 +            ) : (
-+              <details className='m-t-1' open={props.hosts.length === 0}>
-+                <summary>{_('containersDeployVm')}</summary>
++              <details className='mt-1' open={props.hosts.length === 0}>
++                <summary style={SUMMARY}>{_('containersDeployVm')}</summary>
 +                {this._renderDeploy()}
 +              </details>
 +            )}

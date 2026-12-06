@@ -83,6 +83,10 @@ async function tests() {
   for (const expected of ['3.10%', '1.5', '20MiB / 256MiB', '64', 'containersDownloadFailed', 'redis:7', 'containersReserved', '192.0.2.9'])
     assert.ok(shown.includes(expected), expected)
   assert.ok(!shown.includes('containersGetStarted'))
+  // A single Docker VM is named on the page, since no selector is shown.
+  assert.ok(all(view.toJSON(), 'strong').some(node => node.children.join('') === 'Docker'))
+  // Spacing uses XO 5 helpers; Bootstrap alpha names render without margins.
+  assert.ok(!/"m-[trlb]-1/.test(shown) && !/ m-[trlb]-1/.test(shown))
   // Only actions that apply to the container state are offered.
   const rows = all(view.toJSON(), 'tr').filter(row => all(row, 'button').length > 0)
   const labels = row => all(row, 'button').map(button => button.children.join(''))
@@ -205,6 +209,8 @@ async function tests() {
   const summary = text(card)
   for (const expected of ['containersDashboard', 'Docker VM is not ready', 'containersVmStopped', 'containersDownloadFailed', '1900', '50', 'text-danger', 'text-warning'])
     assert.ok(summary.includes(expected), expected)
+  // The count column has its own label, not the page list heading.
+  assert.ok(summary.includes('containersCount') && !summary.includes('containersList'))
   const strong = all(card.toJSON(), 'strong')[0].children.join('')
   assert.equal(strong, '2 / 3')
   const before = timers.size
