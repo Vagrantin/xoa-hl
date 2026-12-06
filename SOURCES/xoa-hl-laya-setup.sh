@@ -15,6 +15,14 @@ PYTHON=${PYTHON:-/usr/bin/python3.12}
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
 [ -x "$PYTHON" ] || { echo "Python 3.12 is required: dnf install python3.12" >&2; exit 1; }
 
+# Laya needs about 1.2 GB next to xo-server; a 3 GiB guest reports about 2.64 GiB MemTotal.
+mem_kib=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+if [ "$mem_kib" -lt 2600000 ] && [ "${XOA_HL_LAYA_ALLOW_LOW_MEMORY:-}" != 1 ]; then
+    echo "The assistant needs an appliance with 3 GiB of memory (found $((mem_kib / 1024)) MiB)." >&2
+    echo "Give the VM 3 GiB, or set XOA_HL_LAYA_ALLOW_LOW_MEMORY=1 to install anyway." >&2
+    exit 1
+fi
+
 id xoa-hl-laya >/dev/null 2>&1 || useradd --system --home-dir "$STATE" --shell /sbin/nologin xoa-hl-laya
 install -d -o xoa-hl-laya -g xoa-hl-laya -m 0750 "$STATE" "$STATE/hf"
 

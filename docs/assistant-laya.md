@@ -72,8 +72,23 @@ unless a strong creation word (create, new, crée, 作) is present.
 
 So Laya never chooses the template silently: it only orders the question. The
 same answers came from stock fp32 loading and from the low-memory launcher, so
-the loader does not change decisions. Purpose matching needs either a tuned
-Laya head (`laya-typed-decisions`, fine-tuning) or a small generative model.
+the loader does not change decisions.
+
+### Out of scope for v1: choosing a template from a purpose
+
+A request that gives only a purpose ("a VM for building RPMs") does not get a
+template picked for it. The assistant asks which template to use, with Laya's
+two best guesses first, and the administrator names one. This was decided on
+2026-12-06 after the 3 of 7 result above.
+
+What does work without asking: a template named in the request, distinctive
+words shared with exactly one template's name or description (so a description
+such as "RPM build host" lets "rpm" match), or a pool with one usable template.
+Template descriptions are therefore the way to make purpose words match today.
+
+Doing better later needs either a tuned Laya head (`laya-typed-decisions`,
+fine-tuning on template choices) or a small local generative model. Neither is
+part of v1.
 
 v1 supports templates with **exactly one disk**. Stock templates without a disk
 are not offered (no install media in the schema yet).
@@ -97,6 +112,7 @@ are not offered (no install media in the schema yet).
 ## Installing on an appliance
 
 ```bash
+# The appliance VM needs 3 GiB of memory first.
 dnf install python3.12 ./xoa-hl-assistant-*.rpm
 /usr/libexec/xoa-hl/assistant/xoa-hl-laya-setup      # venv from the hash lock, checkpoint, key, unit
 systemctl enable --now xoa-hl-laya
@@ -110,13 +126,19 @@ installs no active service. Then, in XO: **New > VM assistant**, turn it on.
 Set `"live_creation": true` in `/etc/xoa-hl/assistant.json` to let approval
 create the VM.
 
-## Memory on the 2 GiB appliance (measured 2026-12-05)
+## Memory: the appliance needs 3 GiB
 
-Dev host twin: XOA-HL image `xoa-image-20261125-e32e480`, 2 vCPU (i7-2720QM,
-AVX only), 2 GiB, xo-server running. Multilingual checkpoint at revision
-`55cf4c4e`.
+An appliance that runs the assistant must have **3 GiB** of memory (decided
+2026-12-06). The default 2 GiB appliance is not supported with Laya:
+`xoa-hl-laya-setup` stops if the guest reports less than about 2.5 GiB, unless
+`XOA_HL_LAYA_ALLOW_LOW_MEMORY=1` is set. Without the assistant, 2 GiB is still
+enough.
 
-| Loading | Resident | Per request | Result |
+Measured 2026-12-05 on a Dev host twin: XOA-HL image
+`xoa-image-20261125-e32e480`, 2 vCPU (i7-2720QM, AVX only), xo-server running,
+multilingual checkpoint at revision `55cf4c4e`.
+
+| Loading | Resident | Per request | Result on 2 GiB |
 |---|---|---|---|
 | Stock laya-serve (fp32) | over 1.37 GB while loading | n/a | OOM-killed, restart loop. xo-server survived (Laya has OOMScoreAdjust=800) |
 | bf16 weights everywhere | about 1.0 GB | 45 to 53 s | fits, too slow (bf16 matmul on AVX-only CPU) |
@@ -127,9 +149,34 @@ different weight loader: the 256k-token embedding table stays bf16 and mapped
 from the verified checkpoint file, everything else is fp32. Laya still checks
 the checkpoint digests before loading.
 
-It is tight. If xo-server needs the memory, the kernel kills Laya first; the
-engine then reports that the decision model did not answer and uses explicit
-details only. A 3 GiB appliance removes the pressure.
+On 2 GiB that leaves too little for xo-server under load, hence 3 GiB. If
+memory still runs short, the kernel kills Laya first; the engine then reports
+that the decision model did not answer and uses explicit details only.
+
+## CPU instruction sets
+
+In a Xen guest on a CPU without AVX-512 (the Dev host's i7-2720QM, AVX only),
+MKL inside torch still picked its AVX-512 cosine kernel and laya-serve died on
+SIGILL on its first request (found 2026-12-06). torch's own dispatch was right
+(`DEFAULT`). The launcher now sets `MKL_ENABLE_INSTRUCTIONS` from the flags the
+kernel reports in `/proc/cpuinfo` (AVX512, AVX2, AVX or SSE4_2) before torch
+loads, unless the variable is already set.
+
+## Live creation test (2026-12-06, Dev host)
+
+Appliance at 3 GiB, Dev host registered in XO, `live_creation` on for the test:
+
+| Step | Result |
+|---|---|
+| "Create an alpine VM named epic80-live-1 with 1 vCPU and 512 MB of RAM" | proposal in 1.2 s, mode `live` |
+| Approve | VM created in 1.6 s through XO `vm.create`: halted, 1 vCPU, 512 MiB, 1 GiB disk cloned on the template SR, management network, tag `xoa-hl-assistant`, XO creation record with the approver |
+| Audit table | `approved` then `created` events with the approver, the request and the VM ID |
+| Same request again | refused before approval: `name_collision` |
+| Approve the same proposal again | refused, still one VM |
+| French purpose request ("compiler des RPM") | template `almalinux-9-build` from the word "rpm" in its description, Laya size "tiny" at 0.74 |
+| Full host (about 37 MB free) | refused before approval: `no_feasible_host` |
+
+The test VM was deleted afterwards and `live_creation` set back to off.
 
 ## Tests
 

@@ -152,6 +152,12 @@ class Planning(unittest.TestCase):
         self.assertEqual(result['decisions']['laya_error'], 'laya_transport')
         self.assertIn('did not answer', result['text'])
 
+    def test_memory_below_schema_minimum_is_raised(self):
+        result = plan('create a debian-12-cloud vm with 256 MB of RAM')
+        self.assertEqual(result['kind'], 'proposal')
+        self.assertEqual(result['spec']['memory_mb'], 512)
+        self.assertIn('raised to the 0.5 GiB minimum', result['text'])
+
     def test_laya_down_without_template_asks_which_one(self):
         result = plan('make me a vm', locale='fr')
         self.assertEqual(result['kind'], 'clarify')

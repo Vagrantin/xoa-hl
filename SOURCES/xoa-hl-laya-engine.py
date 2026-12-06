@@ -18,6 +18,7 @@ from urllib import error, parse, request as urlrequest
 MAX_INPUT = 8 * 1024 * 1024 + 65536
 MAX_RESPONSE = 256 * 1024
 MIB_PER_GIB = 1024
+MIN_MEMORY_MB = 512  # proposal schema minimum
 # Zero-shot Laya maps purposes to templates poorly (3/7, confidently wrong), so it only orders a question.
 GENERIC = {'image', 'minimal', 'build', 'tools', 'server', 'linux', 'with', 'template', 'small', 'utility', 'test',
            'machine', 'cloud', 'base', 'for', 'the', 'and', 'vms', 'other', 'install', 'media', 'default', 'new'}
@@ -70,6 +71,7 @@ TEXT = {
         'size_template': '{cpus} vCPU and {mem} GiB RAM, the template defaults',
         'size_kept': '{cpus} vCPU and {mem} GiB RAM, unchanged',
         'size_clamped': 'reduced to fit the largest host',
+        'memory_raised': 'raised to the 0.5 GiB minimum',
         'disk': '{disk} GiB disk',
         'disk_raised': '{disk} GiB disk (raised to the template disk size)',
         'network_explicit': 'network {value}, named in your request',
@@ -101,6 +103,7 @@ TEXT = {
         'size_template': '{cpus} vCPU et {mem} Gio de RAM, les valeurs du modèle',
         'size_kept': '{cpus} vCPU et {mem} Gio de RAM, inchangés',
         'size_clamped': "réduit pour tenir sur l'hôte le plus grand",
+        'memory_raised': 'porté au minimum de 0,5 Gio',
         'disk': 'disque de {disk} Gio',
         'disk_raised': 'disque de {disk} Gio (porté à la taille du disque du modèle)',
         'network_explicit': 'réseau {value}, cité dans votre demande',
@@ -132,6 +135,7 @@ TEXT = {
         'size_template': 'vCPU {cpus}、RAM {mem} GiB（テンプレートの既定値）',
         'size_kept': 'vCPU {cpus}、RAM {mem} GiB（変更なし）',
         'size_clamped': '最大のホストに収まるよう縮小',
+        'memory_raised': '最小値の 0.5 GiB に拡大',
         'disk': 'ディスク {disk} GiB',
         'disk_raised': 'ディスク {disk} GiB（テンプレートのディスクサイズに合わせて拡大）',
         'network_explicit': 'ネットワーク {value}（ご指定）',
@@ -445,11 +449,19 @@ def plan(message, laya_factory=Laya):
             vcpus, memory = min(vcpus, max_cpus), max(512, min(memory, int(max_memory) // 512 * 512))
             clamped = True
     vcpus, memory = facts.get('vcpus', vcpus), facts.get('memory_mb', memory)
+    # Only report the clamp when an explicit value did not replace it.
+    clamped = clamped and (('vcpus' not in facts and vcpus < SIZES[size][0])
+                           or ('memory_mb' not in facts and memory < SIZES[size][1]))
+    # The proposal schema refuses less than 512 MiB; raise it and say so.
+    raised = memory < MIN_MEMORY_MB
+    memory = max(memory, MIN_MEMORY_MB)
     mem_gib = ('%g' % round(memory / 1024, 1))
     key = ('size_explicit' if {'vcpus', 'memory_mb'} & set(facts) else 'size_word' if facts.get('size_word')
            else 'size_laya' if size else 'size_kept' if correction else 'size_template')
     line = words[key].format(cpus=vcpus, mem=mem_gib, size=SIZE_LABEL[locale].get(size or '', ''), p=answers.get('size', {}).get('p'))
-    lines.append(line + (' (' + words['size_clamped'] + ')' if clamped else ''))
+    notes_size = [words['size_clamped']] if clamped else []
+    notes_size += [words['memory_raised']] if raised else []
+    lines.append(line + (' (' + ', '.join(notes_size) + ')' if notes_size else ''))
     # Disk: never smaller than the template disk.
     template_gb = int(math.ceil(template['disks'][0]['size_bytes'] / 1024 ** 3)) or 1
     disk_gb = facts.get('disk_gb', previous['disk_gb'] if correction else template_gb)

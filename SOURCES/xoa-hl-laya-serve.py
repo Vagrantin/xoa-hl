@@ -1,4 +1,4 @@
-"""laya-serve for a 2 GiB appliance: same server, lower-memory weight loading.
+"""laya-serve for the XOA-HL appliance: same server, lower-memory weight loading.
 
 Stock Laya builds the model in fp32 and copies a full in-memory state dict into it,
 peaking near 1.4 GB, which the OOM killer stops on XOA-HL. Here the checkpoint
@@ -9,11 +9,37 @@ Measured on the Dev host twin (2 vCPU, 2 GiB): about 1.1 GB peak, 2.5 to 3 s per
 """
 import json
 import mmap
+import os
 import struct
 import warnings
 
-import torch
-import safetensors.torch
+
+def mkl_instructions(flags):
+    """Highest MKL instruction set the kernel reports for this CPU."""
+    if {'avx512f', 'avx512bw', 'avx512vl', 'avx512dq'} <= flags:
+        return 'AVX512'
+    if {'avx2', 'fma'} <= flags:
+        return 'AVX2'
+    return 'AVX' if 'avx' in flags else 'SSE4_2'
+
+
+def cap_mkl(cpuinfo='/proc/cpuinfo'):
+    # MKL detects AVX-512 in some Xen guests that lack it, then dies on SIGILL.
+    if 'MKL_ENABLE_INSTRUCTIONS' in os.environ:
+        return
+    try:
+        with open(cpuinfo) as handle:
+            line = next(l for l in handle if l.startswith('flags'))
+    except (OSError, StopIteration):
+        return
+    os.environ['MKL_ENABLE_INSTRUCTIONS'] = mkl_instructions(set(line.split(':', 1)[1].split()))
+
+
+# Must run before torch loads MKL.
+cap_mkl()
+
+import torch  # noqa: E402
+import safetensors.torch  # noqa: E402
 
 DTYPES = {'BF16': torch.bfloat16, 'F16': torch.float16, 'F32': torch.float32, 'I64': torch.int64}
 LARGE_VOCABULARY = 100000
