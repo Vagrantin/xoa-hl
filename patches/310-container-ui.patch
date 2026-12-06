@@ -1353,10 +1353,10 @@ index 000000000..422a97be3
 +}
 diff --git a/packages/xo-web/src/xo-app/containers/index.js b/packages/xo-web/src/xo-app/containers/index.js
 new file mode 100644
-index 000000000..afd303656
+index 000000000..df7966fc2
 --- /dev/null
 +++ b/packages/xo-web/src/xo-app/containers/index.js
-@@ -0,0 +1,625 @@
+@@ -0,0 +1,630 @@
 +import _ from 'intl'
 +import Component from 'base-component'
 +import Icon from 'icon'
@@ -1642,7 +1642,12 @@ index 000000000..afd303656
 +            this._select('template', _('containersTemplate'), props.templates, placement.template, e =>
 +              this.setState({ template: e.target.value, sr: '', network: '' })
 +            )}
-+          {this._input('vmName', _('containersName'), 'text', { required: true, maxLength: 63 })}
++          {this._input('vmName', _('containersName'), 'text', {
++            required: true,
++            maxLength: 63,
++            // Same rule as the server: letters, digits, space, dot, dash, underscore.
++            pattern: '[A-Za-z0-9_ .\\-]{1,63}',
++          })}
 +          {this._input('vmCpus', _('containersVmCpus'), 'number', { required: true, min: 1, max: 32 })}
 +          {this._input('vmMemory', _('containersVmMemory'), 'number', { required: true, min: 1024, max: 131072 })}
 +          {this._select('sr', _('containersStorage'), placement.srs, placement.sr)}

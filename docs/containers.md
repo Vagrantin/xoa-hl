@@ -57,7 +57,10 @@ touch /etc/xoa-hl/containers.enabled
 
 The dev RPM has release `0.dev<run>`, which sorts below every published
 release. That is why the command is `dnf downgrade`, and why a later
-`dnf update xoa-hl` puts the appliance back on the published build.
+`dnf update xoa-hl` puts the appliance back on the published build. To move
+from one dev build to a newer one, use `dnf upgrade ./xoa-hl-*.rpm` instead:
+the newer run number sorts higher, so `dnf downgrade` refuses it. Installing
+the package restarts xo-server.
 
 ## Deploy and use
 
