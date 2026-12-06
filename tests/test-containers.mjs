@@ -215,6 +215,7 @@ test('deployment reuses XO full-copy creation, carries private seed, and cleans 
       assert.equal(ctx, context)
       assert.equal(p.clone, false)
       assert.equal(p.existingDisks['0'].$SR, 'storage')
+      assert.equal(p.existingDisks['0'].name_label, 'Docker system disk')
       assert.equal(p.VIFs[0].network, 'network')
       assert.equal(p.CPUs, 2)
       for (const key of ['memory', 'memoryMin', 'memoryMax', 'memoryStaticMax']) assert.equal(p[key], undefined)

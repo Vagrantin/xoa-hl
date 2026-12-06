@@ -1,6 +1,6 @@
 diff --git a/packages/xo-server/src/api/containers.mjs b/packages/xo-server/src/api/containers.mjs
 new file mode 100644
-index 000000000..d53456eae
+index 000000000..d03f3a864
 --- /dev/null
 +++ b/packages/xo-server/src/api/containers.mjs
 @@ -0,0 +1,213 @@
@@ -125,7 +125,7 @@ index 000000000..d53456eae
 +    const xapi = this.getXapi(template)
 +    const disks = {}
 +    for (const vbd of xapi.getObject(template._xapiId).$VBDs) {
-+      if (vbd.type === 'Disk' && vbd.$VDI) disks[vbd.userdevice] = { $SR: sr.id }
++      if (vbd.type === 'Disk' && vbd.$VDI) disks[vbd.userdevice] = { $SR: sr.id, name_label: name + ' system disk' }
 +    }
 +    if (Object.keys(disks).length === 0) throw new Error('Docker template has no installed system disk')
 +    // Reuse XO's create path: permissions, full disk copy, VIFs and cloud-init seed.
