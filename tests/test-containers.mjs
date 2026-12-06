@@ -9,6 +9,8 @@ import { PassThrough } from 'node:stream'
 
 const source = resolve(process.argv[2] ?? '../xo-source')
 const core = await import(pathToFileURL(join(source, 'packages/xo-server/src/containers.mjs')))
+// The API module is loaded from a data URL, where package imports cannot resolve.
+const stubLogger = code => code.replace("import { createLogger } from '@xen-orchestra/log'", 'const createLogger = () => ({ warn() {} })')
 const { validateDeployment, prepareCredentials, sshArguments, credentialId, guestAddress, remote } = core
 
 test('deployment and identity validation rejects wrong types, NaN and path traversal', () => {
@@ -70,7 +72,7 @@ test('remote transport sends JSON on stdin and surfaces unreachable/authenticati
 
 test('all API entry points require XO administrator permission and object parameters', async () => {
   // Load the actual API module with a narrow VM creation dependency stub. Core stays real.
-  let code = await readFile(join(source, 'packages/xo-server/src/api/containers.mjs'), 'utf8')
+  let code = await readFile(join(source, 'packages/xo-server/src/api/containers.mjs'), 'utf8').then(stubLogger)
   code = code.replace("import { create as createVm } from './vm.mjs'", 'const createVm = () => { throw new Error("not called") }')
   const file = pathToFileURL(join(source, 'packages/xo-server/src/containers.mjs')).href
   const wrapper = `export * from ${JSON.stringify(file)}; export const isEnabled = async () => globalThis.__dockerSwitch === true`
@@ -151,7 +153,7 @@ test('only access keys that no VM, snapshot or template uses can be forgotten', 
 })
 
 test('summary lists every Docker VM and never fails because one guest is down', async () => {
-  let code = await readFile(join(source, 'packages/xo-server/src/api/containers.mjs'), 'utf8')
+  let code = await readFile(join(source, 'packages/xo-server/src/api/containers.mjs'), 'utf8').then(stubLogger)
   code = code.replace("import { create as createVm } from './vm.mjs'", 'const createVm = () => {}')
   const file = pathToFileURL(join(source, 'packages/xo-server/src/containers.mjs')).href
   const wrapper = `export * from ${JSON.stringify(file)}; export const isEnabled = async () => true; export const orphanCredentialIds = async () => ['host-abc123']; export const remote = async vm => { if (vm.id === 'broken') throw new Error('Docker VM is not ready'); return { host: { cpus: 2, cpusAllocated: 1.5 }, containers: [{ State: 'running' }, { State: 'exited' }], tasks: [{ state: 'failed' }] } }`
@@ -186,30 +188,55 @@ test('deployment reuses XO full-copy creation, carries private seed, and cleans 
     const file = pathToFileURL(join(source, 'packages/xo-server/src/containers.mjs')).href
     const wrapper = `export * from ${JSON.stringify(file)}; import { prepareCredentials as prepare } from ${JSON.stringify(file)}; export const isEnabled = async () => true; export const prepareCredentials = () => prepare(${JSON.stringify(root)})`
     const wrapped = 'data:text/javascript;base64,' + Buffer.from(wrapper).toString('base64')
-    let code = await readFile(join(source, 'packages/xo-server/src/api/containers.mjs'), 'utf8')
+    let code = await readFile(join(source, 'packages/xo-server/src/api/containers.mjs'), 'utf8').then(stubLogger)
     code = code.replace("import { create as createVm } from './vm.mjs'", 'const createVm = function (params) { return globalThis.__dockerCreate(this, params) }')
     code = code.replace("'../containers.mjs'", JSON.stringify(wrapped))
     const api = await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'))
-    const xapi = { getObject: () => ({ $VBDs: [{ type: 'Disk', userdevice: '0', $VDI: {} }] }) }
+    const events = []
+    let memoryError
+    const xapi = {
+      getObject: id => (id === 'template' ? { $VBDs: [{ type: 'Disk', userdevice: '0', $VDI: {} }] } : { $ref: 'vm-ref', uuid: id }),
+      call: async (method, ...args) => {
+        events.push([method, ...args])
+        if (method === 'VM.set_memory_limits' && memoryError) throw memoryError
+        if (method === 'VM.get_VBDs') return ['disk-vbd', 'seed-vbd']
+        if (method === 'VBD.get_VDI') return args[0] === 'seed-vbd' ? 'seed-vdi' : 'disk-vdi'
+        if (method === 'VDI.get_name_label') return args[0] === 'seed-vdi' ? 'XO CloudConfigDrive' : 'system'
+      },
+      startVm: async uuid => events.push(['start', uuid]),
+      VDI_destroyCloudInitConfig: async ref => events.push(['destroy seed', ref]),
+      VM_destroy: async (ref, options) => events.push(['destroy vm', ref, options.deleteDisks]),
+    }
     const context = { getXapi: () => xapi }
+    // Below the template's 2 GiB: XO's memory setters failed here on XCP-ng.
     const params = { template: { id: 'template', _xapiId: 'template', tags: ['xcp-hl-docker-template-v1'], $pool: 'pool' },
-      sr: { id: 'storage', $pool: 'pool' }, network: { id: 'network', $pool: 'pool' }, name: 'Docker', cpus: 2, memoryMiB: 2048 }
+      sr: { id: 'storage', $pool: 'pool' }, network: { id: 'network', $pool: 'pool' }, name: 'Docker', cpus: 2, memoryMiB: 1536 }
     globalThis.__dockerCreate = (ctx, p) => {
       assert.equal(ctx, context)
       assert.equal(p.clone, false)
       assert.equal(p.existingDisks['0'].$SR, 'storage')
       assert.equal(p.VIFs[0].network, 'network')
       assert.equal(p.CPUs, 2)
-      assert.equal(p.memoryMin, 2048 * 1048576)
-      assert.equal(p.destroyCloudConfigVdiAfterBoot, true)
-      assert.equal(p.bootAfterCreate, true)
+      for (const key of ['memory', 'memoryMin', 'memoryMax', 'memoryStaticMax']) assert.equal(p[key], undefined)
+      assert.equal(p.bootAfterCreate, false)
       assert.match(p.cloudConfig, /OPENSSH PRIVATE KEY/)
       assert.ok(p.tags.includes('xcp-hl-docker-v1'))
       return 'new-vm'
     }
     assert.deepEqual(await api.deploy.call(context, params), { id: 'new-vm' })
+    await new Promise(resolve => setImmediate(resolve))
+    const bytes = 1536 * 1048576
+    assert.deepEqual(events.filter(e => !e[0].startsWith('V') || e[0] === 'VM.set_memory_limits'), [
+      ['VM.set_memory_limits', 'vm-ref', bytes, bytes, bytes, bytes], ['start', 'new-vm'], ['destroy seed', 'seed-vdi']])
     const before = await core.availableCredentialIds(root)
     assert.equal(before.length, 1)
+    // A refused memory size removes the new VM and its keys.
+    events.length = 0
+    memoryError = new Error('MEMORY_CONSTRAINT_VIOLATION')
+    await assert.rejects(api.deploy.call(context, params), /MEMORY_CONSTRAINT/)
+    assert.deepEqual(events.filter(e => e[0] === 'destroy vm' || e[0] === 'start'), [['destroy vm', 'vm-ref', true]])
+    assert.deepEqual(await core.availableCredentialIds(root), before)
+    memoryError = undefined
     globalThis.__dockerCreate = () => { throw new Error('copy failed') }
     await assert.rejects(api.deploy.call(context, params), /copy failed/)
     assert.deepEqual(await core.availableCredentialIds(root), before)
