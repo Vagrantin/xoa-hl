@@ -26,5 +26,8 @@ xoa-hl-update-api.patch
 240-appliance-theme-feedback.patch
 250-reported-ui-layout.patch
 260-dashboard-backup-jobs-translations.patch
-270-container-support.patch
-280-container-ui.patch
+270-recover-account-terminal-check.patch
+280-recover-account-rename.patch
+290-no-default-admin.patch
+300-container-support.patch
+310-container-ui.patch
