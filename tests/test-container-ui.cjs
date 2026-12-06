@@ -25,7 +25,7 @@ function load(file, name) {
     Card: box('section'), CardBlock: box('div'), CardHeader: box('header'), Container: box('main'), Row: box('div'), Col: box('div'),
     Icon: props => React.createElement('i', { className: props.icon }),
     confirm: options => { confirmed = options; return cancelled ? Promise.reject(new Error('cancel')) : Promise.resolve() },
-    containerCall: (op, params) => { if (op === 'enabled') return Promise.resolve(switchedOn); calls.push([op, params]); return pending || Promise.resolve({ success: true }) },
+    containerCall: (op, params) => { if (op === 'enabled') return switchedOn instanceof Error ? Promise.reject(switchedOn) : Promise.resolve(switchedOn); calls.push([op, params]); return pending || Promise.resolve({ success: true }) },
     setTimeout: () => { const id = ++timerId; timers.add(id); return id }, clearTimeout: id => timers.delete(id),
   }
   vm.runInNewContext(code, context)
@@ -177,7 +177,15 @@ async function tests() {
   assert.equal(offCard.toJSON(), null)
   assert.deepEqual([calls.length, timers.size], [0, before0])
   off.unmount(); offCard.unmount()
+  // Switch state unknown (connection lost): the card asks again later instead of giving up.
+  switchedOn = new Error('not connected')
+  const unknown = renderer.create(React.createElement(DockerCard)); await settle()
+  assert.deepEqual([unknown.toJSON(), calls.length, timers.size], [null, 0, before0 + 1])
   switchedOn = true
+  pending = Promise.resolve({ hosts: [], templates: 0, orphans: [] })
+  await unknown.getInstance()._load(); await settle()
+  assert.deepEqual(calls.map(call => call[0]), ['summary'])
+  unknown.unmount(); calls.length = 0
 
   // Dashboard card: absent without Docker VMs or when the API fails, never breaks the dashboard.
   pending = Promise.resolve({ hosts: [], templates: 0, orphans: [] })
@@ -201,6 +209,6 @@ async function tests() {
   assert.equal(strong, '2 / 3')
   const before = timers.size
   card.unmount(); assert.equal(timers.size, before - 1)
-  console.log('Container UI tests passed: first run, defaults, limits, downloads, queued mutations, error separation, unused keys, admin gate, escaped logs, feature switch, dashboard card')
+  console.log('Container UI tests passed: first run, defaults, limits, downloads, queued mutations, error separation, unused keys, admin gate, escaped logs, feature switch, dashboard card and its retry')
 }
 tests().catch(error => { console.error(error); process.exitCode = 1 })

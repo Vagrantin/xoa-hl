@@ -1235,10 +1235,10 @@ index 93a8ba38e..39aa71197 100644
 +export const containerCall = (operation, params) => _call('containers.' + operation, params)
 diff --git a/packages/xo-web/src/xo-app/containers/dashboard-card.js b/packages/xo-web/src/xo-app/containers/dashboard-card.js
 new file mode 100644
-index 000000000..c44caa208
+index 000000000..422a97be3
 --- /dev/null
 +++ b/packages/xo-web/src/xo-app/containers/dashboard-card.js
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,112 @@
 +import _ from 'intl'
 +import Component from 'base-component'
 +import Icon from 'icon'
@@ -1265,15 +1265,19 @@ index 000000000..c44caa208
 +  }
 +  _load = async () => {
 +    try {
-+      // Switched off: no card and no polling.
-+      if (this._enabled !== true) this._enabled = await containerCall('enabled')
-+    } catch (_) {}
-+    if (this._enabled !== true) return
-+    try {
-+      const summary = await containerCall('summary')
-+      if (this._active) this.setState({ summary })
++      if (this._enabled === undefined) this._enabled = (await containerCall('enabled')) === true
 +    } catch (_) {
-+      // The dashboard stays usable when the summary is unavailable.
++      // Unknown yet (connection lost): ask again at the next tick.
++    }
++    // Switched off: no card and no polling.
++    if (this._enabled === false) return
++    if (this._enabled === true) {
++      try {
++        const summary = await containerCall('summary')
++        if (this._active) this.setState({ summary })
++      } catch (_) {
++        // The dashboard stays usable when the summary is unavailable.
++      }
 +    }
 +    if (this._active) this._timer = setTimeout(this._load, 30000)
 +  }
