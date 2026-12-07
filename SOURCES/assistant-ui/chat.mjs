@@ -55,8 +55,7 @@ export function createAssistantChat({ document, locale = 'en', enabled = false, 
     if (destroyed || active || blocked || cancelling || deciding) return false
     const request = String(value ?? '').trim()
     if (!request || request.length > 16384) { status.textContent = text.invalidRequest; return false }
-    // Also revoke a completed turn's pending proposal before a correction.
-    if (!await cancel()) return false
+    // No client-side revoke: the server builds the waiting plan on 'ok', or revokes it for any other message.
     const version = ++generation, controller = new AbortController()
     active = { controller }; controls(); input.value = ''
     panel.appendUserText(request); status.textContent = text.answering

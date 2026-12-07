@@ -38,7 +38,7 @@ sequenceDiagram
   X->>S: propose (schema, capacity, collisions, template disk rules)
   S-->>X: proposal or rejection reason
   X-->>B: text + proposal card
-  B->>X: decideProposal(id, approve)
+  B->>X: decideProposal(id, approve), or send("ok")
   X->>X: fresh inventory, store re-checks the frozen spec
   X->>X: vm.create on the approver's own XO connection (live mode only)
   X->>S: record created VM id or failure
@@ -49,14 +49,33 @@ Decision order in the engine (`SOURCES/xoa-hl-laya-engine.py`):
 | Field | Source, first match wins |
 |---|---|
 | Template | named in the request; distinctive words shared with one template's name or description ("rpm", "alpine"); the only usable template; otherwise **ask**, listing Laya's top two first |
-| vCPU, RAM | explicit numbers; size words; Laya size (0.6 or more); the template's own values. Size classes are clamped to the largest host |
+| vCPU, RAM | explicit numbers; size words; Laya size (0.6 or more); the template's own values. Size classes are clamped to the largest host's total memory; if no host has that much free now, the plan says the VM cannot start yet |
 | Disk | explicit size, never below the template disk (raised, and said so) |
 | Network | named in the request; the management network; first reachable |
 | Storage | named in the request; the template disk's SR (fast clone); most free space |
 | Name | `named X`, `appelée X`, `名前はX`, or quoted; otherwise `<template>-NN`, unique in the pool |
 
-Follow-ups such as "yes but 16 GB of RAM" change the previous proposal. A bare
-"yes" points to the Approve button: approval is never taken from chat text.
+### The conversation (changed 2026-12-07)
+
+```mermaid
+stateDiagram-v2
+  [*] --> Question: request without a usable template
+  [*] --> Plan: request complete
+  Question --> Plan: answer names or matches a template ("alpine mini")
+  Question --> Question: "ok" alone, the choices are repeated
+  Plan --> Plan: change ("yes but 16 GB of RAM")
+  Plan --> Built: "ok", "go ahead", "oui vas-y", "はい" or the Build button
+  Plan --> [*]: any other message revokes the plan
+  Built --> [*]
+```
+
+- An answer to the assistant's own template question completes the original
+  request: "create a small linux VM", then "alpine mini", gives a small Alpine VM.
+  The answer is not re-checked for intent.
+- A short assent with no digits builds the plan shown, through the same path as
+  the **Build** button: fresh inventory, store re-check, `vm.create` as the
+  administrator who typed it. "yes but 16 GB" or "yes 16" never builds.
+- A template matched by its words ("alpine mini") is never refused as off-topic.
 Requests that are not about creating a VM get a fixed refusal. Stop, shut down,
 restart, delete and similar verbs (EN/FR/JA) are refused without a model call
 unless a strong creation word (create, new, crée, 作) is present.
@@ -101,9 +120,11 @@ are not offered (no install media in the schema yet).
   validates again at approval with a fresh read. Quotas and expiry apply.
 - Creation calls XO's own `vm.create` with the approver's connection, so XO's
   permission checks and API log apply. The VM is created halted.
-- Live creation is a separate setting (`live_creation`). With it off, approval
-  records a dry run, as before. Turning it off blocks approval of plans that
-  were proposed live.
+- Creation is on by default (`"live_creation": true`, decided 2026-12-07). Set it
+  to `false` for dry runs only. Turning it off blocks building plans that were
+  proposed live, from the button or from chat.
+- The VM is created halted, so the store checks that a host could hold it
+  (total memory), not that the memory is free right now.
 - The audit table records the request, the approved spec, the approver and the
   created VM ID or the failure reason.
 - Laya listens on loopback only, with a bearer key readable by root and the
@@ -123,8 +144,9 @@ The setup downloads about 1.9 GB once (PyPI, download.pytorch.org, Hugging
 Face), verifies every file against `SOURCES/laya/requirements.lock` and
 `SOURCES/laya/checkpoint.sha256`, and installs the unit. The package itself
 installs no active service. Then, in XO: **New > VM assistant**, turn it on.
-Set `"live_creation": true` in `/etc/xoa-hl/assistant.json` to let approval
-create the VM.
+The assistant builds VMs once you confirm. For dry runs only, set
+`"live_creation": false` in `/etc/xoa-hl/assistant.json`. An appliance that
+already has that file keeps its own value on upgrade.
 
 ## Memory: the appliance needs 3 GiB
 

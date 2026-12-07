@@ -6,7 +6,7 @@ const GIB = 1024 ** 3
 function fixture() {
   const tables = {
     host: { h1: { name_label: 'one', cpu_info: { cpu_count: '4' }, enabled: true, metrics: 'hm1' }, h2: { name_label: 'two', cpu_info: { cpu_count: '8' }, enabled: false, metrics: 'hm2' } },
-    host_metrics: { hm1: { live: true }, hm2: { live: false } },
+    host_metrics: { hm1: { live: true, memory_total: String(16 * 1024 ** 3) }, hm2: { live: false } },
     SR: { sr: { name_label: 'local', content_type: 'user', physical_size: String(100 * GIB), physical_utilisation: String(20 * GIB), virtual_allocation: String(40 * GIB), PBDs: ['pbd'], other_config: {} } },
     PBD: { pbd: { SR: 'sr', host: 'h1', currently_attached: true } },
     network: { net: { name_label: 'LAN', PIFs: ['pif'] } }, PIF: { pif: { network: 'net', host: 'h1', currently_attached: true } },
@@ -36,6 +36,8 @@ function context(f = fixture()) {
 test('raw pinned-XAPI fields normalize units, scoped IDs and all VM names', () => {
   const data = normalizePool(fixture())
   assert.equal(data.hosts[0].memory_free_mb, 6144)
+  assert.equal(data.hosts[0].memory_total_mb, 16384)
+  assert.equal(data.hosts[1].memory_total_mb, 0)
   assert.equal(data.hosts[1].running, false)
   assert.equal(data.hosts[1].memory_free_mb, 0)
   assert.equal(data.srs[0].free_gb, 60)

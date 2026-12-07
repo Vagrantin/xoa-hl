@@ -29,7 +29,7 @@ index 000000000..69c249a39
 +}
 +send.permission = 'admin'
 +send.params = { text: { type: 'string' }, locale: { type: 'string', optional: true } }
-+send.description = 'Send one request; returns the reply and any validated proposal, never creates'
++send.description = 'Send one request; returns the reply and any validated proposal. A short assent builds the waiting plan'
 +
 +export async function getProposal({ id }) {
 +  try { return await (await (await load()).conversation(this)).get(id) } catch { unavailable() }

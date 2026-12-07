@@ -1,7 +1,7 @@
 {
   "enabled": false,
   "engine": "laya",
-  "live_creation": false,
+  "live_creation": true,
   "laya": {
     "url": "http://127.0.0.1:8765",
     "checkpoint": "multilingual",

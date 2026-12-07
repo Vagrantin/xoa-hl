@@ -77,6 +77,8 @@ export function createAssistantPanel({ document, locale = 'en', enabled = false,
       if (key === 'tags' && !proposal.spec.tags?.length) continue
       fields.append(node('dt', '', text[key]), node('dd', '', key === 'tags' ? proposal.spec.tags.join(', ') : String(proposal.spec[key])))
     }
+    // A chat confirmation returns an already-built plan.
+    if (proposal.vm_id) fields.append(node('dt', '', text.vm_id), node('dd', '', proposal.vm_id))
     refresh(); return true
   }
   const decide = async decision => {

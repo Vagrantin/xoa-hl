@@ -77,7 +77,7 @@ def validate(spec, snapshot, now, max_age=30):
         for host in data['hosts']:
             if type(host['cpus']) is not int or host['cpus'] < 1 or type(host['enabled']) is not bool or type(host['running']) is not bool:
                 raise Rejected('invalid_snapshot')
-            if not finite_capacity(host['memory_free_mb']):
+            if not finite_capacity(host['memory_free_mb']) or not finite_capacity(host.get('memory_total_mb', 0)):
                 raise Rejected('invalid_snapshot')
         if any(not finite_capacity(sr['free_gb']) for sr in data['srs']):
             raise Rejected('invalid_snapshot')
@@ -98,7 +98,7 @@ def validate(spec, snapshot, now, max_age=30):
             template_disk(template, spec['disk_gb'])
         if sr['free_gb'] < spec['disk_gb']:
             raise Rejected('insufficient_storage')
-        possible = [h for h in hosts if h['enabled'] and h['running'] and h['cpus'] >= spec['vcpus'] and h['memory_free_mb'] >= spec['memory_mb'] and all(h['id'] in item['eligible_hosts'] for item in (sr, network, template))]
+        possible = [h for h in hosts if h['enabled'] and h['running'] and h['cpus'] >= spec['vcpus'] and capacity_mb(h) >= spec['memory_mb'] and all(h['id'] in item['eligible_hosts'] for item in (sr, network, template))]
         if not possible:
             raise Rejected('no_feasible_host')
     except (KeyError, TypeError, StopIteration, AttributeError):
@@ -123,6 +123,11 @@ def template_disk(template, disk_gb):
         raise Rejected('template_disks_unavailable')
     if disk_gb * 1024 ** 3 < size:
         raise Rejected('disk_smaller_than_template')
+
+
+def capacity_mb(host):
+    # VMs are created halted: a host must be able to hold it, not have it free now.
+    return host['memory_total_mb'] if 'memory_total_mb' in host else host['memory_free_mb']
 
 
 def finite_capacity(value):

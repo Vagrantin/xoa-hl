@@ -219,7 +219,56 @@ test('Stop aborts a running engine and revokes the turn', async () => {
   const cancelled = c.cancel()
   await assert.rejects(turn)
   assert.deepEqual(await cancelled, { cancelled: true })
-  assert.deepEqual(f.commands.map(m => m.action), ['begin', 'revoke'])
+  // The engine runs before a turn begins, so a first-request Stop has no turn to revoke.
+  assert.deepEqual(f.commands.map(m => m.action), [])
+})
+test('Stop during a later request revokes the waiting plan', async () => {
+  let slow = false
+  const f = liveFixture({ engineResult: (message, signal) => !slow ? { kind: 'proposal', text: 'Here', spec }
+    : new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(new Error('killed')))) })
+  const c = await f.bridge.conversation(f.xo)
+  await c.send('a build VM', 'en'); slow = true
+  const turn = c.send('bigger', 'en')
+  await new Promise(resolve => setImmediate(resolve))
+  await c.cancel(); await assert.rejects(turn)
+  assert.deepEqual(f.commands.map(m => m.action), ['begin', 'propose', 'revoke'])
+})
+test('a chat confirmation builds the waiting plan like the Build button', async () => {
+  const f = liveFixture({ engineResult: message => message.proposal_pending ? { kind: 'confirm', text: 'Building' } : { kind: 'proposal', text: 'Here', spec } })
+  const c = await f.bridge.conversation(f.xo)
+  await c.send('a build VM', 'en')
+  const reply = await c.send('ok, go ahead', 'en')
+  assert.equal(reply.text, 'Building'); assert.equal(reply.proposal.status, 'created'); assert.equal(reply.proposal.vm_id, 'vm-xo-id')
+  assert.equal(f.seen.created.length, 1)
+  assert.deepEqual(f.commands.map(m => m.action), ['begin', 'propose', 'get', 'decide', 'complete'])
+  // Nothing waits any more: a second 'ok' cannot build again.
+  await c.send('ok', 'en')
+  assert.equal(f.seen.engine.at(-1).proposal_pending, false); assert.equal(f.seen.created.length, 1)
+})
+test('a confirmation never builds when live creation was switched off after proposing', async () => {
+  const f = liveFixture({ engineResult: message => message.proposal_pending ? { kind: 'confirm', text: 'Building' } : { kind: 'proposal', text: 'Here', spec } })
+  const c = await f.bridge.conversation(f.xo)
+  await c.send('a build VM', 'en'); f.config.live_creation = false
+  const reply = await c.send('ok', 'en')
+  assert.equal(f.seen.created.length, 0); assert.equal(reply.proposal, null); assert.equal(reply.rejected, 'proposal_unavailable')
+})
+test('an answer to a template question carries the original request', async () => {
+  const f = liveFixture({ engineResult: message => message.pending ? { kind: 'proposal', text: 'Here', spec }
+    : { kind: 'clarify', text: 'Which one?', options: ['alpine-3-20-mini', 'almalinux-9-build'] } })
+  const c = await f.bridge.conversation(f.xo)
+  await c.send('create a small linux VM', 'en')
+  await c.send('alpine mini', 'en')
+  assert.deepEqual(f.seen.engine[1].pending, { request: 'create a small linux VM', options: ['alpine-3-20-mini', 'almalinux-9-build'] })
+  // The store requires the proposal request to equal the turn request.
+  assert.equal(f.commands.find(m => m.action === 'propose').request, 'create a small linux VM\nalpine mini')
+  assert.equal(f.commands.filter(m => m.action === 'begin').at(-1).request, 'create a small linux VM\nalpine mini')
+  await c.send('another one', 'en')
+  assert.equal(f.seen.engine[2].pending, null)
+})
+test('live creation is the default when the setting is absent', async () => {
+  const f = liveFixture(); delete f.config.live_creation
+  const reply = await (await f.bridge.conversation(f.xo)).send('a build VM', 'en')
+  assert.equal(reply.proposal.mode, 'live')
 })
 test('live approval calls vm.create once on the approver connection and records the VM', async () => {
   const f = liveFixture(), c = await f.bridge.conversation(f.xo)

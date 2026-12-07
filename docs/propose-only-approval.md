@@ -1,7 +1,7 @@
 # Proposal and approval state (#86)
 
 > Update 2026-12-05: proposals can now be created in `live` mode (config
-> `live_creation`). Approval then moves the plan to `executing`, the XO bridge
+> `live_creation`, on by default since 2026-12-07; hosts are checked on total memory since VMs are created halted). Approval then moves the plan to `executing`, the XO bridge
 > calls `vm.create`, and `complete()` records `created` with the VM ID or
 > `failed`. Propose-only behaviour below is unchanged. See [assistant-laya.md](assistant-laya.md).
 

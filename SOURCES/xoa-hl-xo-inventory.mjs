@@ -41,11 +41,12 @@ export function normalizePool({ poolId, tables, freeMemory, xoObjects }) {
   const hostIds = entries(host).map(([ref]) => id(ref))
   if (new Set(hostIds).size !== hostIds.length) fail()
   const hosts = entries(host).map(([ref, item]) => {
-    const running = flag(lookup(metrics, item.metrics).live)
+    const hostMetrics = lookup(metrics, item.metrics), running = flag(hostMetrics.live)
     const cpus = amount(item.cpu_info?.cpu_count)
     if (cpus < 1) fail()
     return { id: id(ref), name: text(item.name_label), cpus, enabled: flag(item.enabled), running,
-      memory_free_mb: running ? amount(freeMemory[ref]) / MIB : 0 }
+      memory_free_mb: running ? amount(freeMemory[ref]) / MIB : 0,
+      memory_total_mb: running ? amount(hostMetrics.memory_total) / MIB : 0 }
   })
   const storageHosts = new Map()
   for (const [ref, item] of entries(SR)) {

@@ -64,8 +64,9 @@ class Down:
         raise engine.LayaUnavailable('laya_transport')
 
 
-def plan(text, laya=None, previous=None, locale='en', snapshot=None):
-    message = {'request': text, 'locale': locale, 'inventory': snapshot or inventory(), 'previous': previous, 'laya': {}}
+def plan(text, laya=None, previous=None, locale='en', snapshot=None, pending=None, proposal_pending=None):
+    message = {'request': text, 'locale': locale, 'inventory': snapshot or inventory(), 'previous': previous, 'laya': {},
+               'pending': pending, 'proposal_pending': bool(previous) if proposal_pending is None else proposal_pending}
     return engine.plan(message, laya_factory=laya or Down())
 
 
@@ -175,9 +176,69 @@ class Planning(unittest.TestCase):
         self.assertEqual(FakeLaya.asked, [])
         self.assertEqual({**previous, 'memory_mb': 16384}, result['spec'])
 
-    def test_bare_yes_points_to_the_approve_button(self):
+    def test_assent_confirms_the_pending_plan(self):
         previous = plan('I need a test VM for building RPMs', CREATE_ALMA_SMALL)['spec']
-        self.assertEqual(plan('oui !', previous=previous, locale='fr')['kind'], 'confirm')
+        for reply, locale in [('oui !', 'fr'), ('ok, go ahead', 'en'), ('do it', 'en'), ('はい、お願いします', 'ja'), ('oui, vas-y', 'fr')]:
+            self.assertEqual(plan(reply, previous=previous, locale=locale)['kind'], 'confirm', reply)
+
+    def test_assent_without_a_waiting_plan_builds_nothing(self):
+        previous = plan('I need a test VM for building RPMs', CREATE_ALMA_SMALL)['spec']
+        self.assertEqual(plan('ok', previous=previous, proposal_pending=False)['kind'], 'nothing_pending')
+        self.assertEqual(plan('ok, go ahead', CREATE_ALMA_SMALL)['kind'], 'nothing_pending')
+
+    def test_numbers_or_changes_are_never_a_confirmation(self):
+        for reply in ['yes 16', 'yes but 16 GB of RAM', 'make it bigger', 'no']:
+            self.assertFalse(engine.is_confirm(engine.normalize(reply)), reply)
+
+
+class OpenQuestion(unittest.TestCase):
+    """The user's screenshot: a template question, then a short answer, then 'ok, go ahead'."""
+    TEMPLATES = [
+        {'id': 't1', 'name': 'alpine-3-20-mini', 'description': 'Alpine Linux 3.20, minimal', 'eligible_hosts': ['h1'],
+         'disks': [{'userdevice': '0', 'size_bytes': GIB, 'sr_id': 'sr-local'}], 'vcpus': 1, 'memory_mb': 512},
+        {'id': 't2', 'name': 'almalinux-9-build', 'description': 'AlmaLinux 9 with RPM build tools', 'eligible_hosts': ['h1'],
+         'disks': [{'userdevice': '0', 'size_bytes': 2 * GIB, 'sr_id': 'sr-local'}], 'vcpus': 2, 'memory_mb': 4096},
+        {'id': 't3', 'name': 'XOA-HL Docker host v1', 'description': 'Docker on Alpine Linux', 'eligible_hosts': ['h1'],
+         'disks': [{'userdevice': '0', 'size_bytes': 4 * GIB, 'sr_id': 'sr-local'}], 'vcpus': 1, 'memory_mb': 1024}]
+    GUESS = FakeLaya({'intent': {'choice': 'create', 'p': 0.9}, 'size': {'choice': 'tiny', 'p': 0.7},
+                      'template': {'choice': 'almalinux-9-build', 'p': 0.5, 'runner_up': 'alpine-3-20-mini'}})
+    # Laya reads a bare template answer as 'not a create request'.
+    OTHER = FakeLaya({'intent': {'choice': 'other', 'p': 0.9}, 'size': {'choice': 'tiny', 'p': 0.7}})
+
+    def snapshot(self):
+        return inventory(templates=self.TEMPLATES)
+
+    def test_short_answer_completes_the_original_request(self):
+        first = plan('create an damn small linux VM', self.GUESS, snapshot=self.snapshot())
+        self.assertEqual(first['kind'], 'clarify')
+        self.assertEqual(first['options'], ['almalinux-9-build', 'alpine-3-20-mini'])
+        pending = {'request': 'create an damn small linux VM', 'options': first['options']}
+        for answer in ['alpine mini', 'use alpine mini', 'alpine-3-20-mini']:
+            FakeLaya.asked = []
+            result = plan(answer, self.OTHER, snapshot=self.snapshot(), pending=pending)
+            self.assertEqual(result['kind'], 'proposal', answer)
+            self.assertEqual(result['spec']['template'], 'alpine-3-20-mini')
+            self.assertEqual(result['spec']['memory_mb'], 2048)  # 'small' from the original request
+            self.assertNotIn('intent', sum(FakeLaya.asked, []))
+
+    def test_assent_to_a_question_repeats_the_choices(self):
+        pending = {'request': 'create an damn small linux VM', 'options': ['almalinux-9-build', 'alpine-3-20-mini']}
+        result = plan('ok, go ahead', self.OTHER, snapshot=self.snapshot(), pending=pending)
+        self.assertEqual(result['kind'], 'clarify')
+        self.assertEqual(result['options'], pending['options'])
+        self.assertIn('alpine-3-20-mini', result['text'])
+
+    def test_a_matched_template_is_never_refused(self):
+        result = plan('alpine mini', self.OTHER, snapshot=self.snapshot())
+        self.assertEqual(result['kind'], 'proposal')
+
+    def test_halted_vm_is_sized_on_total_memory_and_says_it_cannot_start(self):
+        snapshot = self.snapshot(); host = snapshot['data']['hosts'][0]
+        host.update(memory_free_mb=37, memory_total_mb=8000)
+        result = plan('create a small alpine mini vm', self.OTHER, snapshot=snapshot)
+        self.assertEqual(result['spec']['memory_mb'], 2048)
+        self.assertIn('cannot start yet', result['text'])
+        self.assertEqual(proposals.validate(result['spec'], snapshot, time.time())['host'], 'dev72')
 
     def test_engine_output_passes_the_store_validation(self):
         snapshot = inventory()

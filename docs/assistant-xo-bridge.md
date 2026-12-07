@@ -17,7 +17,7 @@ a separate reviewed policy because the pin's object collection is global.
 | --- | --- | --- |
 | `xoaAssistant.getState` | none | `installed`, `enabled`, `chat_available`, `live_execution_available`, `mode`; non-admins get `installed: false` |
 | `xoaAssistant.setEnabled` | `enabled` | The on/off switch; rewrites only `enabled` in `/etc/xoa-hl/assistant.json` |
-| `xoaAssistant.send` | `text`, `locale` | One chat turn: reply text, and a validated proposal or a rejection reason. Never creates |
+| `xoaAssistant.send` | `text`, `locale` | One chat turn: reply text, and a validated proposal or a rejection reason. A short assent ("ok") while a plan waits builds it exactly like `decideProposal(id, 'approve')`; any other text revokes the waiting plan |
 | `xoaAssistant.getProposal` | `id` | A plan owned by this authenticated user and XO connection |
 | `xoaAssistant.decideProposal` | `id`, `decision` (`approve`/`reject`) | Updated state; a live plan is created through `vm.create` and returns `created` or `failed` |
 | `xoaAssistant.cancel` | none | Acknowledgment after durable revocation and worker cleanup |
@@ -25,8 +25,8 @@ a separate reviewed policy because the pin's object collection is global.
 No public endpoint accepts a specification, inventory, owner/session, private
 turn ID or state-file path. Approve reads [fresh inventory](assistant-xo-adapter.md)
 through XO, then applies the store's immutable plan checks. It still records
-`approved_dry_run`, `created: false` unless the plan was proposed with
-`live_creation` on, in which case the bridge runs XO's `vm.create` on the
+`approved_dry_run`, `created: false` if the plan was proposed with
+`live_creation` set to `false`. Otherwise (the default since 2026-12-07) the bridge runs XO's `vm.create` on the
 approver's connection and records the outcome (see [assistant-laya.md](assistant-laya.md)).
 Reject needs no platform read. Reconcile a
 lost decision response with `getProposal`; never automatically retry a decision.

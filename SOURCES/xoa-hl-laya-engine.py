@@ -49,13 +49,26 @@ CORRECTION_START = ['yes but', 'yes, but', 'but', 'ok but', 'instead', 'rather',
                     'oui mais', 'mais', 'plutôt', 'plutot', 'change', 'でも', 'ただし', 'やっぱり', '変更']
 CONFIRM_ONLY = ['yes', 'ok', 'okay', 'sure', 'go', 'go ahead', 'oui', "d'accord", 'daccord', 'vas-y',
                 'はい', 'お願いします', 'ok です', 'うん']
+# A reply made only of these words (and at least one assent word) confirms the pending plan.
+CONFIRM_WORDS = {'yes', 'yep', 'yeah', 'ok', 'okay', 'sure', 'go', 'ahead', 'please', 'do', 'it', 'build', 'create',
+                 'proceed', 'fine', 'good', 'great', 'perfect', 'sounds', 'looks', 'that', 'thanks', 'now', 'oui', 'vas-y',
+                 'vas', 'y', "d'accord", 'daccord', "c'est", 'bon', 'parfait', 'lance', 'la', 'le', 'crée', 'créer',
+                 'creer', 'cree', 'allez', 'merci', 'maintenant'}
+ASSENT_WORDS = {'yes', 'yep', 'yeah', 'ok', 'okay', 'sure', 'go', 'do', 'proceed', 'build', 'create', 'fine', 'good', 'great',
+                'perfect', 'oui', 'vas-y', 'vas', "d'accord", 'daccord', 'bon', 'parfait', 'lance', 'crée', 'créer',
+                'creer', 'cree', 'allez'}
+JA_ASSENT = ['はい', 'お願いします', 'おねがいします', 'お願い', 'それで', '作って', '作成して', '進めて', 'いいです', '大丈夫',
+             'うん', 'どうぞ', 'ok', 'オーケー']
+JA_FILLER = ['ください', 'します', 'です', 'ね', 'よ', 'で', 'じゃあ']
 UNIT_GIB = {'tib': 1024, 'tb': 1024, 'テラ': 1024, 'gib': 1, 'gb': 1, 'go': 1, 'g': 1, 'ギガ': 1,
             'mib': 1 / 1024, 'mb': 1 / 1024, 'mo': 1 / 1024}
 
 TEXT = {
     'en': {
         'refusal': 'I can only prepare new virtual machines. I cannot change, start, stop or delete existing ones.',
-        'confirm': 'Use the Approve button on the proposal to go ahead, or tell me what to change.',
+        'confirm': 'Building the VM now.',
+        'nothing_pending': 'Nothing is waiting to be built. Describe the VM you need.',
+        'start_later': 'no host has that much free memory right now, so it cannot start yet',
         'no_template': 'No template can be used: the assistant needs a template with exactly one disk. Create one in Xen Orchestra first.',
         'clarify_template': 'Which template should I use? Available: {names}.',
         'clarify_two': 'Which template should I use? Most likely {a}, otherwise {b}. Name it in your next message.',
@@ -83,11 +96,13 @@ TEXT = {
         'name_explicit': 'name {value}',
         'name_generated': 'name {value} (generated, tell me if you want another)',
         'laya_down': 'The local decision model did not answer, so only explicit details were used.',
-        'halted': 'The VM will be created halted after you approve.',
+        'halted': 'Reply "ok" or press Build to create it. It will be created halted.',
     },
     'fr': {
         'refusal': "Je peux seulement préparer de nouvelles machines virtuelles. Je ne peux pas modifier, démarrer, arrêter ou supprimer une VM existante.",
-        'confirm': "Utilisez le bouton Approuver de la proposition pour continuer, ou dites-moi quoi changer.",
+        'confirm': 'Je crée la VM maintenant.',
+        'nothing_pending': "Rien n'attend d'être créé. Décrivez la VM dont vous avez besoin.",
+        'start_later': "aucun hôte n'a autant de mémoire libre pour l'instant, elle ne pourra pas encore démarrer",
         'no_template': "Aucun modèle utilisable : l'assistant a besoin d'un modèle avec exactement un disque. Créez-en un dans Xen Orchestra.",
         'clarify_template': 'Quel modèle utiliser ? Disponibles : {names}.',
         'clarify_two': 'Quel modèle utiliser ? Plutôt {a}, sinon {b}. Citez-le dans votre prochain message.',
@@ -115,11 +130,13 @@ TEXT = {
         'name_explicit': 'nom {value}',
         'name_generated': 'nom {value} (généré, dites-moi si vous en voulez un autre)',
         'laya_down': "Le modèle de décision local n'a pas répondu : seuls les détails explicites ont été utilisés.",
-        'halted': 'La VM sera créée arrêtée après votre approbation.',
+        'halted': 'Répondez « ok » ou cliquez sur Créer pour la créer. Elle sera créée arrêtée.',
     },
     'ja': {
         'refusal': '新しい仮想マシンの準備のみ行えます。既存の VM の変更、起動、停止、削除はできません。',
-        'confirm': '進める場合は提案の「承認」ボタンを使ってください。変更点があれば教えてください。',
+        'confirm': 'VM を作成します。',
+        'nothing_pending': '作成待ちの VM はありません。必要な VM を説明してください。',
+        'start_later': '現在その空きメモリを持つホストがないため、まだ起動できません',
         'no_template': '使用できるテンプレートがありません。ディスクを 1 つだけ持つテンプレートが必要です。先に Xen Orchestra で作成してください。',
         'clarify_template': 'どのテンプレートを使いますか？候補：{names}',
         'clarify_two': 'どのテンプレートを使いますか？候補は {a}、次に {b} です。次のメッセージでテンプレート名を指定してください。',
@@ -147,7 +164,7 @@ TEXT = {
         'name_explicit': '名前 {value}',
         'name_generated': '名前 {value}（自動生成。変更する場合はお知らせください）',
         'laya_down': 'ローカルの判定モデルが応答しなかったため、明示された内容のみを使用しました。',
-        'halted': '承認後、VM は停止状態で作成されます。',
+        'halted': '作成するには「はい」と返信するか「作成」を押してください。VM は停止状態で作成されます。',
     },
 }
 SIZE_LABEL = {'en': {k: k for k in SIZES}, 'fr': {'tiny': 'minuscule', 'small': 'petite', 'medium': 'standard', 'large': 'grande'},
@@ -232,6 +249,23 @@ def parse_request(text):
     if name and slug(name.group(1)):
         found['name'] = slug(name.group(1))
     return found
+
+
+def is_confirm(text):
+    """True for a short assent such as 'ok, go ahead', 'oui vas-y' or 'はい、お願いします'. Digits never confirm."""
+    if re.search(r'\d', text):
+        return False
+    words = re.findall(r"[a-zà-ÿ']+(?:-[a-zà-ÿ']+)*", text)
+    rest = re.sub(r"[a-zà-ÿ'\s!.。！、,，?？~〜ー-]+", '', text)
+    if words and not rest:
+        return len(words) <= 6 and set(words) <= CONFIRM_WORDS and bool(set(words) & ASSENT_WORDS)
+    assent = False
+    rest = re.sub(r'[\s!.。！、,，?？~〜ー]+', '', text)
+    for phrase in sorted(JA_ASSENT + JA_FILLER, key=len, reverse=True):
+        if phrase in rest:
+            assent = assent or phrase in JA_ASSENT
+            rest = rest.replace(phrase, '')
+    return assent and not rest
 
 
 def tokens(value):
@@ -383,18 +417,42 @@ def plan(message, laya_factory=Laya):
     raw, locale = message['request'], message.get('locale') if message.get('locale') in TEXT else 'en'
     text, words = normalize(raw).strip(), TEXT[message.get('locale') if message.get('locale') in TEXT else 'en']
     data, previous = message['inventory']['data'], message.get('previous')
-    facts, notes = parse_request(text), []
+    # The open template question, if the previous turn asked one: this reply answers it.
+    pending = message.get('pending') if isinstance(message.get('pending'), dict) else None
+    if pending and not (isinstance(pending.get('request'), str) and isinstance(pending.get('options'), list)):
+        pending = None
     bare = re.sub(r'[\s!.。！、,]+$', '', text)
-    if previous and bare in CONFIRM_ONLY:
-        return {'kind': 'confirm', 'text': words['confirm'], 'decisions': {}}
+    if is_confirm(text) or (previous and bare in CONFIRM_ONLY):
+        if previous and message.get('proposal_pending') is True:
+            return {'kind': 'confirm', 'text': words['confirm'], 'decisions': {}}
+        if pending:
+            return {'kind': 'clarify', 'options': pending['options'], 'decisions': {'rule': 'confirm_without_template'},
+                    'text': words['clarify_template'].format(names=', '.join(pending['options']))}
+        if is_confirm(text):
+            return {'kind': 'nothing_pending', 'text': words['nothing_pending'], 'decisions': {}}
     templates = usable_templates(data)
     if not templates:
         return {'kind': 'no_template', 'text': words['no_template'], 'decisions': {}}
     by_name = {t['name']: t for t in templates}
-    named_template = mentioned(text, by_name)
-    matched_template, matched_words = (None, []) if named_template else keyword_template(text, templates)
     if any(has_word(text, word) for word in ACTION_WORDS) and not any(has_word(text, word) for word in STRONG_CREATE):
         return {'kind': 'refusal', 'text': words['refusal'], 'decisions': {'rule': 'existing_vm_action'}}
+    answer = text
+    if pending:
+        # Facts from the original request, overridden by anything stated in the answer.
+        text = normalize(pending['request'][:16384]).strip() + '\n' + answer
+        raw = pending['request'][:8192] + '\n' + raw[:8192]
+        facts = {**parse_request(normalize(pending['request'][:16384])), **parse_request(answer)}
+    else:
+        facts = parse_request(text)
+    notes = []
+    named_template = mentioned(answer, by_name) or mentioned(text, by_name)
+    offered = [t for t in templates if t['name'] in (pending or {}).get('options', [])]
+    matched_template, matched_words = (None, [])
+    if not named_template:
+        for scope_text, scope in ((answer, offered), (answer, templates), (text, templates)):
+            matched_template, matched_words = keyword_template(scope_text, scope) if scope else (None, [])
+            if matched_template:
+                break
     overrides = set(facts) | ({'network'} if mentioned(text, [n['name'] for n in data['networks']]) else set()) \
         | ({'sr'} if mentioned(text, [s['name'] for s in data['srs']]) else set())
     correction = bool(previous) and previous.get('template') in by_name and not named_template and (
@@ -403,7 +461,8 @@ def plan(message, laya_factory=Laya):
     candidates = shortlist(text, templates)
     need_template = not correction and not named_template and not matched_template and len(templates) > 1
     need_size = not correction and not {'vcpus', 'memory_mb', 'size_word'} & set(facts)
-    questions = questions_for(candidates, need_template, need_size, not correction)
+    # An answer to our own template question already has a create intent.
+    questions = questions_for(candidates, need_template, need_size, not correction and not pending)
     answers, decisions = {}, {}
     if questions:
         try:
@@ -413,7 +472,7 @@ def plan(message, laya_factory=Laya):
             decisions['laya_error'] = str(exc) if isinstance(exc, LayaUnavailable) else 'laya_unavailable'
             notes.append(words['laya_down'])
     intent = answers.get('intent')
-    if intent and intent['choice'] == 'other' and intent['p'] >= 0.5 and not named_template:
+    if intent and intent['choice'] == 'other' and intent['p'] >= 0.5 and not named_template and not matched_template:
         return {'kind': 'refusal', 'text': words['refusal'], 'decisions': decisions}
     lines = []
     # Template
@@ -428,14 +487,17 @@ def plan(message, laya_factory=Laya):
         lines.append(words['template_words'].format(value=template['name'], words=', '.join(matched_words)))
     elif 'template' in answers and answers['template'].get('runner_up'):
         pick = answers['template']
-        return {'kind': 'clarify', 'decisions': decisions,
+        return {'kind': 'clarify', 'decisions': decisions, 'options': [pick['choice'], pick['runner_up']],
                 'text': ' '.join(notes + [words['clarify_two'].format(a=pick['choice'], b=pick['runner_up'])])}
     else:
-        names = ', '.join(t['name'] for t in sorted(templates, key=lambda t: t['name']))
-        return {'kind': 'clarify', 'text': ' '.join(notes + [words['clarify_template'].format(names=names)]), 'decisions': decisions}
+        options = (pending or {}).get('options') or [t['name'] for t in sorted(templates, key=lambda t: t['name'])]
+        return {'kind': 'clarify', 'options': options, 'decisions': decisions,
+                'text': ' '.join(notes + [words['clarify_template'].format(names=', '.join(options))])}
     hosts = [h for h in data['hosts'] if h['enabled'] and h['running'] and h['id'] in template['eligible_hosts']]
     max_cpus = max((h['cpus'] for h in hosts), default=1)
-    max_memory = max((h['memory_free_mb'] for h in hosts), default=0)
+    # Created halted: size against a host's total memory; free memory only decides whether it can start now.
+    max_memory = max((h.get('memory_total_mb', h['memory_free_mb']) for h in hosts), default=0)
+    max_free = max((h['memory_free_mb'] for h in hosts), default=0)
     # Size: explicit numbers, then size words, then Laya, then template defaults.
     base = previous if correction else {'vcpus': template.get('vcpus') or 1, 'memory_mb': template.get('memory_mb') or 1024}
     size = facts.get('size_word')
@@ -461,6 +523,7 @@ def plan(message, laya_factory=Laya):
     line = words[key].format(cpus=vcpus, mem=mem_gib, size=SIZE_LABEL[locale].get(size or '', ''), p=answers.get('size', {}).get('p'))
     notes_size = [words['size_clamped']] if clamped else []
     notes_size += [words['memory_raised']] if raised else []
+    notes_size += [words['start_later']] if memory > max_free else []
     lines.append(line + (' (' + ', '.join(notes_size) + ')' if notes_size else ''))
     # Disk: never smaller than the template disk.
     template_gb = int(math.ceil(template['disks'][0]['size_bytes'] / 1024 ** 3)) or 1

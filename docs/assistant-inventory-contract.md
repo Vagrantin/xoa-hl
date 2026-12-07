@@ -13,7 +13,7 @@ seconds, and `data` containing these arrays:
 
 | Array | Required fields |
 | --- | --- |
-| `hosts` | `id`, `name`, integer `cpus`, finite nonnegative `memory_free_mb`, boolean `enabled`, boolean `running` |
+| `hosts` | `id`, `name`, integer `cpus`, finite nonnegative `memory_free_mb`, boolean `enabled`, boolean `running`; v3 adds `memory_total_mb` (0 when not running) |
 | `srs` | `id`, `name`, finite nonnegative `free_gb`, `eligible_hosts` |
 | `networks` | `id`, `name`, `eligible_hosts` |
 | `templates` | `id`, `name`, `eligible_hosts` |

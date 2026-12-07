@@ -32,14 +32,13 @@ test('disabled feature creates no component or bridge calls', () => {
   assert.equal(createAssistantChat({ enabled: false }).element, null)
 })
 
-test('authenticated cancellation barrier precedes every new turn', async () => {
-  const calls = []; let release
-  const ui = setup({ cancel: () => { calls.push('cancel'); return new Promise(done => { release = done }) },
+test('a new message goes straight to the server, which builds or revokes the waiting plan', async () => {
+  const calls = []
+  const ui = setup({ cancel: async () => { calls.push('cancel') },
     send: async (payload, { onEvent }) => { calls.push(payload); onEvent({ type: 'done' }) } })
-  const pending = ui.chat.submit('  <script>unsafe</script>  ')
-  await flush(); assert.deepEqual(calls, ['cancel']); assert.equal(ui.send.disabled, true)
-  release(); assert.equal(await pending, true)
-  assert.deepEqual(calls[1], { text: '<script>unsafe</script>', locale: 'en' })
+  assert.equal(await ui.chat.submit('  <script>unsafe</script>  '), true)
+  // A client-side revoke would cancel the plan an 'ok' is meant to build.
+  assert.deepEqual(calls, [{ text: '<script>unsafe</script>', locale: 'en' }])
   assert.equal(ui.document.querySelectorAll('script').length, 0); ui.chat.destroy()
 })
 
@@ -58,7 +57,7 @@ test('proposal approval stays disabled until the complete reply arrives', async 
 
 test('stop ignores late text and requires acknowledged server cancellation', async () => {
   let emit, finish, signal, cancelCalls = 0, acknowledge
-  const ui = setup({ cancel: () => { cancelCalls++; return cancelCalls === 1 ? Promise.resolve() : new Promise(done => { acknowledge = done }) },
+  const ui = setup({ cancel: () => { cancelCalls++; return new Promise(done => { acknowledge = done }) },
     send: (_, options) => { emit = options.onEvent; signal = options.signal; return new Promise(done => { finish = done }) } })
   const pending = ui.chat.submit('test'); await flush()
   const stopping = ui.chat.cancel(); emit({ type: 'text', text: 'STALE' }); await flush()
@@ -71,7 +70,9 @@ test('stop ignores late text and requires acknowledged server cancellation', asy
 test('failed cancellation locks sending until Stop succeeds', async () => {
   let fail = true
   const ui = setup({ cancel: async () => { if (fail) throw new Error('private context') } })
-  assert.equal(await ui.chat.submit('test'), false)
+  assert.equal(await ui.chat.submit('test'), true)
+  assert.equal(await ui.chat.cancel(), false)
+  assert.equal(await ui.chat.submit('blocked'), false)
   assert.equal(ui.send.disabled, true); assert.equal(ui.stop.disabled, false)
   assert.equal(ui.status.textContent, messages.en.cancelFailed)
   assert.ok(!ui.document.body.textContent.includes('private context'))
@@ -85,7 +86,7 @@ test('truncated, malformed or oversized replies invalidate any proposal', async 
       onEvent({ type: 'proposal', proposal: plan }); if (event !== undefined) onEvent(event)
     } })
     assert.equal(await ui.chat.submit('test'), false)
-    assert.equal(cancellations, 2); assert.equal(ui.approve.disabled, true)
+    assert.equal(cancellations, 1); assert.equal(ui.approve.disabled, true)
     assert.equal(ui.status.textContent, messages.en.connectionFailed); ui.chat.destroy()
   }
 })
@@ -106,7 +107,7 @@ test('destroy aborts the active turn and asks the server to invalidate plans', a
     emit = options.onEvent; signal = options.signal; return new Promise(done => { finish = done })
   } })
   const pending = ui.chat.submit('test'); await flush(); ui.chat.destroy(); await flush()
-  assert.equal(signal.aborted, true); assert.equal(cancellations, 2)
+  assert.equal(signal.aborted, true); assert.equal(cancellations, 1)
   emit({ type: 'proposal', proposal: plan }); finish(); assert.equal(await pending, false)
   assert.equal(ui.document.querySelector('.xoa-assistant'), null)
 })

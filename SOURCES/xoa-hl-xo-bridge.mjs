@@ -11,6 +11,9 @@ const ENGINE = '/usr/libexec/xoa-hl/assistant/xoa-hl-laya-engine.py'
 const LOCALES = new Set(['en', 'fr', 'ja'])
 const unavailable = () => { throw new Error('assistant_unavailable') }
 const identity = value => typeof value === 'string' && value.length > 0 && value.length <= 256
+// Creation is real unless an administrator opts out with "live_creation": false.
+export const liveCreation = config => config?.live_creation !== false
+const options = value => Array.isArray(value) && value.length > 0 && value.length <= 64 && value.every(identity) ? [...value] : null
 function actor(xo) {
   const { user, permission, connection } = xo.apiContext ?? {}
   if (!user || !identity(user.id) || permission !== 'admin' || user.permission !== 'admin' ||
@@ -96,7 +99,8 @@ export function createBridge({ isEnabled = enabled, readConfig = loadConfig, com
     if (state) return state
     if (count >= maxSessions) unavailable()
     const session = randomBytes(32).toString('hex')
-    let active = null, closed = false, queue = Promise.resolve(), previous = null
+    // previous: last proposed spec; waiting: its ID while still pending; question: the open template question.
+    let active = null, closed = false, queue = Promise.resolve(), previous = null, waiting = null, question = null
     const pending = new Set()
     const serial = fn => {
       const result = queue.then(fn)
@@ -135,6 +139,28 @@ export function createBridge({ isEnabled = enabled, readConfig = loadConfig, com
       if (turn.stop) await turn.stop()
       if (active === turn) active = null
     }
+    // Shared by the Build button and a chat confirmation; runs inside the serial queue.
+    const decideNow = async (id, decision, fresh = null) => {
+      await auth()
+      if (!identity(id) || !['approve', 'reject'].includes(decision)) unavailable()
+      if (active?.stop) unavailable()
+      // Check ownership and pending state before any expensive platform read.
+      const plan = await call('get', { id })
+      if (plan.status !== 'pending' || !['propose_only', 'live'].includes(plan.mode)) unavailable()
+      // Turning live creation off after proposing blocks approval instead of silently dry-running.
+      if (plan.mode === 'live' && decision === 'approve' && !liveCreation(await readConfig())) unavailable()
+      let snapshot = null
+      if (decision === 'approve') snapshot = fresh ?? await collect()
+      await auth()
+      if (waiting === id) waiting = null
+      const result = await call('decide', { id, decision, snapshot })
+      if (result.status === 'executing') {
+        const { execution, ...visible } = result
+        return execute(visible.id, execution, snapshot)
+      }
+      await auth()
+      return result
+    }
     state = {
       owner,
       get closed() { return closed },
@@ -162,27 +188,9 @@ export function createBridge({ isEnabled = enabled, readConfig = loadConfig, com
         await auth()
         return result
       }) },
-      decide(id, decision) { return serial(async () => {
-        await auth()
-        if (!identity(id) || !['approve', 'reject'].includes(decision)) unavailable()
-        if (active?.stop) unavailable()
-        // Check ownership and pending state before any expensive platform read.
-        const plan = await call('get', { id })
-        if (plan.status !== 'pending' || !['propose_only', 'live'].includes(plan.mode)) unavailable()
-        // Turning live creation off after proposing blocks approval instead of silently dry-running.
-        if (plan.mode === 'live' && decision === 'approve' && (await readConfig())?.live_creation !== true) unavailable()
-        let snapshot = null
-        if (decision === 'approve') snapshot = await collect()
-        await auth()
-        const result = await call('decide', { id, decision, snapshot })
-        if (result.status === 'executing') {
-          const { execution, ...visible } = result
-          return execute(visible.id, execution, snapshot)
-        }
-        await auth()
-        return result
-      }) },
-      // One chat turn: fresh inventory, engine decision, then store validation. Never creates.
+      decide(id, decision) { return serial(() => decideNow(id, decision)) },
+      // One chat turn: fresh inventory and engine decision. A confirmation builds the waiting plan;
+      // anything else revokes it, then the store validates the new proposal.
       send(request, locale) {
         const controller = new AbortController()
         pending.add(controller)
@@ -193,20 +201,36 @@ export function createBridge({ isEnabled = enabled, readConfig = loadConfig, com
           const config = await readConfig()
           if (config?.enabled !== true) unavailable()
           try {
-            await revoke('cancelled')
-            const begun = await call('begin', { request })
-            if (!identity(begun.turn_id)) unavailable()
-            active = { id: begun.turn_id }
             const snapshot = await collect()
             await auth()
             const decided = await engine({ request, locale: LOCALES.has(locale) ? locale : 'en', inventory: snapshot,
-              previous, laya: config.laya ?? null }, controller.signal)
-            if (controller.signal.aborted || active?.id !== begun.turn_id) unavailable()
+              previous, proposal_pending: waiting !== null, pending: question, laya: config.laya ?? null }, controller.signal)
+            if (controller.signal.aborted) unavailable()
             const reply = { kind: decided.kind, text: typeof decided.text === 'string' ? decided.text : '', proposal: null, rejected: null }
+            if (decided.kind === 'confirm' && waiting !== null) {
+              // The administrator's own reply approves the plan shown to them, exactly like the Build button.
+              const id = waiting
+              try { reply.proposal = await decideNow(id, 'approve', snapshot) } catch {
+                reply.proposal = await call('get', { id }).catch(() => null)
+                if (reply.proposal?.status === 'pending') reply.proposal = null
+                if (!reply.proposal) reply.rejected = 'proposal_unavailable'
+              }
+              await auth()
+              return reply
+            }
+            await revoke('cancelled')
+            waiting = null
+            // The turn and audit keep the whole exchange: the original request, then the answer.
+            const asked = (question ? question.request + '\n' + request : request).slice(0, 16384)
+            const begun = await call('begin', { request: asked })
+            if (!identity(begun.turn_id)) unavailable()
+            active = { id: begun.turn_id }
+            if (decided.kind === 'clarify') question = { request: question?.request ?? request, options: options(decided.options) ?? [] }
+            else if (decided.kind !== 'nothing_pending') question = null
             if (decided.kind === 'proposal') {
-              const outcome = await call('propose', { turn_id: begun.turn_id, request, spec: decided.spec, snapshot,
-                live: config.live_creation === true, replaces: null })
-              if (outcome.proposal) { reply.proposal = outcome.proposal; previous = decided.spec }
+              const outcome = await call('propose', { turn_id: begun.turn_id, request: asked, spec: decided.spec,
+                snapshot, live: liveCreation(config), replaces: null })
+              if (outcome.proposal) { reply.proposal = outcome.proposal; previous = decided.spec; waiting = outcome.proposal.id }
               else reply.rejected = typeof outcome.rejected === 'string' ? outcome.rejected : 'proposal_unavailable'
             }
             await auth()
@@ -259,7 +283,7 @@ export async function state(xo) {
   const config = await loadConfig()
   const on = config?.enabled === true
   return { installed: true, enabled: on, chat_available: on && config?.engine === 'laya',
-    live_execution_available: on && config?.live_creation === true, mode: config?.live_creation === true ? 'live' : 'propose_only' }
+    live_execution_available: on && liveCreation(config), mode: liveCreation(config) ? 'live' : 'propose_only' }
 }
 export async function setEnabled(xo, value) {
   actor(xo)
