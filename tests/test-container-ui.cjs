@@ -9,7 +9,7 @@ const React = deps('react')
 const renderer = deps('react-test-renderer')
 const source = resolve(process.argv[2])
 const calls = []
-let pending, cancelled = false, timerId = 0, confirmed, switchedOn = true
+let pending, cancelled = false, timerId = 0, confirmed, alerted, switchedOn = true
 const timers = new Set()
 const box = type => props => React.createElement(type, null, props.children)
 // Load one page module with XO's shared components replaced by plain elements.
@@ -24,6 +24,7 @@ function load(file, name) {
     _: key => key, connectStore: () => component => component, Link: props => React.createElement('a', props),
     Card: box('section'), CardBlock: box('div'), CardHeader: box('header'), Container: box('main'), Row: box('div'), Col: box('div'),
     Icon: props => React.createElement('i', { className: props.icon }),
+    alert: (title, body) => { alerted = { title, body }; return Promise.resolve() },
     confirm: options => { confirmed = options; return cancelled ? Promise.reject(new Error('cancel')) : Promise.resolve() },
     containerCall: (op, params) => { if (op === 'enabled') return switchedOn instanceof Error ? Promise.reject(switchedOn) : Promise.resolve(switchedOn); calls.push([op, params]); return pending || Promise.resolve({ success: true }) },
     setTimeout: () => { const id = ++timerId; timers.add(id); return id }, clearTimeout: id => timers.delete(id),
@@ -161,15 +162,28 @@ async function tests() {
   const denied = renderer.create(React.createElement(Containers, { ...props, admin: false }))
   assert.ok(text(denied).includes('containersAdminOnly'))
   denied.unmount()
-  // XSS is rendered as text in log output, even when remote applications control it.
+  // Logs open in a dialog, visible wherever the page is scrolled; remote text stays text.
   pending = Promise.resolve({ orphans: [] })
   const logs = renderer.create(React.createElement(Containers, props)); await settle()
-  logs.getInstance().setState({ logs: '<script>alert(1)</script>' })
-  const tree = logs.toJSON()
+  pending = Promise.resolve({ logs: '<script>alert(1)</script>' })
+  await logs.getInstance()._perform('logs', { vm: 'vm-1', id: 'a'.repeat(64) }, 'web'); await settle()
+  assert.ok(JSON.stringify(renderer.create(alerted.title).toJSON()).includes('web'))
+  const tree = renderer.create(alerted.body).toJSON()
   function nodes(value) { return value ? [value, ...(value.children || []).flatMap(v => typeof v === 'object' ? nodes(v) : [])] : [] }
   assert.equal(nodes(tree).filter(n => n.type === 'script').length, 0)
   assert.ok(JSON.stringify(tree).includes('<script>alert(1)</script>'))
+  assert.ok(!text(logs).includes('<script>'))
   logs.unmount()
+  // Published ports link to the Docker VM's address, once per port, not to the appliance.
+  const linkedView = renderer.create(React.createElement(Containers, props)); await settle()
+  const linked = linkedView.getInstance()
+  const cell = renderer.create(React.createElement('td', null,
+    linked._renderPorts('0.0.0.0:8080->80/tcp, [::]:8080->80/tcp, 0.0.0.0:5353->53/udp', '192.0.2.9'))).toJSON()
+  const anchors = all(cell, 'a')
+  assert.deepEqual(anchors.map(a => [a.props.href, a.props.rel]), [['http://192.0.2.9:8080', 'noopener noreferrer']])
+  assert.ok(JSON.stringify(cell).includes('192.0.2.9:5353'))
+  assert.equal(linked._renderPorts('', '192.0.2.9'), '')
+  linkedView.unmount()
 
   // Feature switch off: a notice only, no card, no guest call and no polling.
   switchedOn = false
@@ -215,6 +229,6 @@ async function tests() {
   assert.equal(strong, '2 / 3')
   const before = timers.size
   card.unmount(); assert.equal(timers.size, before - 1)
-  console.log('Container UI tests passed: first run, defaults, limits, downloads, queued mutations, error separation, unused keys, admin gate, escaped logs, feature switch, dashboard card and its retry')
+  console.log('Container UI tests passed: first run, defaults, limits, downloads, queued mutations, error separation, unused keys, admin gate, logs dialog, port links, feature switch, dashboard card and its retry')
 }
 tests().catch(error => { console.error(error); process.exitCode = 1 })

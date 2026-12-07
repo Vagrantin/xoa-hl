@@ -85,9 +85,11 @@ the package restarts xo-server.
    memory limits (defaults: 1 CPU, 256 MiB). An image that is not on the VM yet
    is downloaded in the background, then the container starts by itself; the
    download is listed above the containers until it ends. A failed download
-   creates nothing, shows its reason, and can be dismissed.
+   creates nothing, shows its reason (image or tag not found, registry not
+   reachable, rate limit, full disk or timeout), and can be dismissed.
    `8080:80/tcp` publishes nginx on port
-   8080 of the **Docker VM**. Firewall/segmentation rules for application ports
+   8080 of the **Docker VM**, not of XOA-HL. The page shows the Docker VM's IP
+   address next to its name, and each published TCP port links to it. Firewall/segmentation rules for application ports
    belong on the surrounding network; Docker-published ports must not be assumed
    to obey ordinary guest firewall INPUT rules.
 5. Optional advanced fields accept one mapping per line: ports
@@ -95,7 +97,7 @@ the package restarts xo-server.
    environment `TZ=UTC`. Named volumes have an `xoa-hl-` prefix and are shared
    by name within the VM. Avoid environment secrets: XO administrators and API
    audit/debug logs can expose request values.
-6. Start, stop, restart, read logs, or remove stopped containers. Only the
+6. Start, stop, restart, read logs (they open in a dialog), or remove stopped containers. Only the
    actions that apply to a container's state are offered. Removal is
    confirmed, has no force flag, and preserves named volumes. Docker refuses
    removal of an image that is in use. The UI manages only containers labelled
