@@ -41,6 +41,8 @@ chmod +x %{buildroot}/opt/xo/packages/xo-cli/index.mjs
 ln -sfn /opt/xo/packages/xo-cli %{buildroot}/opt/xo/xo-cli
 mkdir -p %{buildroot}/usr/local/bin
 ln -sfn /opt/xo/packages/xo-cli/index.mjs %{buildroot}/usr/local/bin/xo-cli
+# Creates the first administrator: no default account exists (xcp-hl#368).
+ln -sfn /opt/xo/packages/xo-server/dist/recover-account-cli.mjs %{buildroot}/usr/local/bin/xo-server-recover-account
 
 mkdir -p %{buildroot}/usr/lib/systemd/system
 install -m 644 %{_sourcedir}/xo-server.service %{buildroot}/usr/lib/systemd/system/
@@ -82,6 +84,7 @@ touch %{buildroot}/var/lib/xoa-hl/auto-update.status
 %ghost %attr(600,root,root) /opt/xo/xoahl.key
 %ghost %attr(644,root,root) /opt/xo/xoahl.crt
 /usr/local/bin/xo-cli
+/usr/local/bin/xo-server-recover-account
 /usr/lib/systemd/system/xo-server.service
 /usr/lib/systemd/system/xoa-hl-check-update.service
 /usr/lib/systemd/system/xoa-hl-check-update.timer
@@ -101,6 +104,12 @@ touch %{buildroot}/var/lib/xoa-hl/auto-update.status
 %ghost /var/lib/xoa-hl/auto-update.status
 
 %post
+# $1 = 1 on first install. XVA images get their account from the deployment form.
+if [ "$1" -eq 1 ]; then
+    echo 'xoa-hl: no default account. Create the first administrator with:'
+    echo '  xo-server-recover-account <email>'
+fi
+
 # Bootstrap xo-server user config on first install. On update the file is left
 # untouched to preserve operator customisations.
 if [ ! -f /root/.config/xo-server/config.toml ]; then

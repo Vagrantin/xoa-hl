@@ -29,6 +29,19 @@ One GitHub release per build, tagged `v<version>-ce<N>`, for example
 RPM `Release` field (`<N>.g<shortcommit>.xcpng8.3`). Bump `<N>` for a new build
 of the same upstream pin, so every build has a distinct, upgradeable NEVRA.
 
+## First administrator
+
+No installation creates the upstream default account (`admin@admin.net`).
+The XVA appliance takes its first account from the XO Lite deployment form.
+After a direct RPM install, create it as root in an interactive shell
+(over SSH, use `ssh -t`), then sign in with that address:
+
+```bash
+xo-server-recover-account you@example.com
+```
+
+Until then `xo-server` runs with no account and nobody can sign in (xcp-hl#368).
+
 ## Updating
 
 Once installed, the RPM is upgradable in place: the package payload replaces
