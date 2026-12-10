@@ -21,7 +21,7 @@ function load(file, name) {
     deps.resolve('@babel/plugin-transform-class-properties'), deps.resolve('@babel/plugin-transform-react-jsx'),
   ] }).code
   const context = { module: { exports: {} }, React, Component: React.Component,
-    _: key => key, connectStore: () => component => component, Link: props => React.createElement('a', props),
+    _: (key, values) => values ? key + JSON.stringify(values) : key, connectStore: () => component => component, Link: props => React.createElement('a', props),
     Card: box('section'), CardBlock: box('div'), CardHeader: box('header'), Container: box('main'), Row: box('div'), Col: box('div'),
     Icon: props => React.createElement('i', { className: props.icon }),
     alert: (title, body) => { alerted = { title, body }; return Promise.resolve() },
@@ -116,7 +116,21 @@ async function tests() {
   assert.equal(calls.length, count)
   assert.ok(page.state.error)
   cancelled = true
-  await page._remove('remove', { vm: 'vm-1', id: 'a'.repeat(64) })
+  await page._remove('remove', { vm: 'vm-1', id: 'a'.repeat(64) }, 'Container', 'web')
+  assert.equal(calls.length, count)
+  cancelled = false
+  // Each Remove button names its own section and item in the dialog.
+  const removes = all(view.toJSON(), 'button').filter(button => button.children.join('') === 'containersRemove')
+  page.setState({ overview: { ...page.state.overview, images: [{ ID: 'sha256:' + 'e'.repeat(64), Repository: 'httpd', Tag: 'alpine', Size: '98MB' }] } })
+  cancelled = true
+  removes[0].props.onClick()
+  await settle()
+  assert.equal(confirmed.title, 'containersRemoveContainer')
+  assert.equal(confirmed.body, 'containersRemoveContainerWarning{"name":"old"}')
+  all(view.toJSON(), 'button').filter(button => button.children.join('') === 'containersRemove').pop().props.onClick()
+  await settle()
+  assert.equal(confirmed.title, 'containersRemoveImage')
+  assert.equal(confirmed.body, 'containersRemoveImageWarning{"name":"httpd:alpine"}')
   assert.equal(calls.length, count)
   cancelled = false
   // Poll does not overlap mutations.
@@ -153,9 +167,10 @@ async function tests() {
   page.setState({ orphans: ['host-abc123'] })
   assert.ok(text(view).includes('containersOrphansHelp') && text(view).includes('host-abc123'))
   pending = Promise.resolve({ orphans: [] })
-  await page._remove('forgetCredentials', { id: 'host-abc123' }, 'containersOrphansWarning')
+  await page._remove('forgetCredentials', { id: 'host-abc123' }, 'Key', 'host-abc123')
   await settle()
-  assert.equal(confirmed.body, 'containersOrphansWarning')
+  assert.equal(confirmed.title, 'containersRemoveKey')
+  assert.equal(confirmed.body, 'containersRemoveKeyWarning{"name":"host-abc123"}')
   assert.equal(page.state.orphans.length, 0)
   view.unmount(); assert.equal(timers.size, 0)
 
@@ -229,6 +244,6 @@ async function tests() {
   assert.equal(strong, '2 / 3')
   const before = timers.size
   card.unmount(); assert.equal(timers.size, before - 1)
-  console.log('Container UI tests passed: first run, defaults, limits, downloads, queued mutations, error separation, unused keys, admin gate, logs dialog, port links, feature switch, dashboard card and its retry')
+  console.log('Container UI tests passed: first run, defaults, limits, downloads, queued mutations, error separation, unused keys, remove dialogs per section, admin gate, logs dialog, port links, feature switch, dashboard card and its retry')
 }
 tests().catch(error => { console.error(error); process.exitCode = 1 })
