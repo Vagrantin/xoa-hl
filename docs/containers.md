@@ -99,8 +99,10 @@ the package restarts xo-server.
    audit/debug logs can expose request values.
 6. Start, stop, restart, read logs (they open in a dialog), or remove stopped containers. Only the
    actions that apply to a container's state are offered. Removal is
-   confirmed, has no force flag, and preserves named volumes. Docker refuses
-   removal of an image that is in use. The UI manages only containers labelled
+   confirmed, has no force flag, and preserves named volumes. An image used by
+   a container, even a stopped one, shows "In use by" with the container names,
+   and its Remove button is disabled; Docker also refuses that removal. The UI
+   manages only containers labelled
    `net.xcp-hl.managed=1`; containers created manually are not silently adopted.
 
 To update an image, download it again under **Images**, then recreate the
@@ -210,7 +212,7 @@ Docker version and the CI runs. The source tests do not replace deployed QA.
 | Image pull, nginx create, `8080:80/tcp` | Reach guest port from intended clients; enforced CPU/memory limits |
 | Named volume + stop/start/reboot | Application data remains |
 | Container removal | Confirmation, stopped-only, named volume remains |
-| Image removal in use | Docker refuses without force |
+| Image removal in use | Remove disabled, container names shown; Docker refuses without force |
 | Logs containing HTML and large output | Text only, bounded; no script execution |
 | Guest disconnected or SSH key replaced | Visible failure; no unverified connection |
 | XO restart/RPM update | Same guest and keys; UI reconnects |

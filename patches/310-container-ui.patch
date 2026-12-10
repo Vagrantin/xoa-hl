@@ -1,8 +1,8 @@
 diff --git a/packages/xo-web/src/common/intl/locales/es.js b/packages/xo-web/src/common/intl/locales/es.js
-index d7a520ef7..554a4d799 100644
+index d7a520ef7..e8f55cf32 100644
 --- a/packages/xo-web/src/common/intl/locales/es.js
 +++ b/packages/xo-web/src/common/intl/locales/es.js
-@@ -8,6 +8,79 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,80 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -46,6 +46,7 @@ index d7a520ef7..554a4d799 100644
 +  containersRemoveContainerWarning: "Remove the stopped container {name}? Its named volumes are kept.",
 +  containersRemoveImage: "Remove image",
 +  containersRemoveImageWarning: "Remove the image {name} from the Docker VM? Docker refuses if a container uses it, even a stopped one.",
++  containersImageInUse: "In use by: {names}",
 +  containersRemoveKey: "Remove access key",
 +  containersRemoveKeyWarning: "Remove the access key {name}? If its VM still exists, XOA-HL can never manage that VM's containers again.",
 +  containersEmpty: "No managed containers on this VM.",
@@ -82,7 +83,7 @@ index d7a520ef7..554a4d799 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -1681,7 +1754,6 @@ export default {
+@@ -1681,7 +1755,6 @@ export default {
    consoleTabName: 'Consola',
  
    // Original text: 'Container'
@@ -91,10 +92,10 @@ index d7a520ef7..554a4d799 100644
    // Original text: "Snapshots"
    snapshotsTabName: 'Snapshots',
 diff --git a/packages/xo-web/src/common/intl/locales/fa.js b/packages/xo-web/src/common/intl/locales/fa.js
-index 9eef7e1dc..46407248c 100644
+index 9eef7e1dc..93f46278b 100644
 --- a/packages/xo-web/src/common/intl/locales/fa.js
 +++ b/packages/xo-web/src/common/intl/locales/fa.js
-@@ -7,6 +7,79 @@ addLocaleData(reactIntlData)
+@@ -7,6 +7,80 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -138,6 +139,7 @@ index 9eef7e1dc..46407248c 100644
 +  containersRemoveContainerWarning: "Remove the stopped container {name}? Its named volumes are kept.",
 +  containersRemoveImage: "Remove image",
 +  containersRemoveImageWarning: "Remove the image {name} from the Docker VM? Docker refuses if a container uses it, even a stopped one.",
++  containersImageInUse: "In use by: {names}",
 +  containersRemoveKey: "Remove access key",
 +  containersRemoveKeyWarning: "Remove the access key {name}? If its VM still exists, XOA-HL can never manage that VM's containers again.",
 +  containersEmpty: "No managed containers on this VM.",
@@ -174,7 +176,7 @@ index 9eef7e1dc..46407248c 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -2171,7 +2244,6 @@ export default {
+@@ -2171,7 +2245,6 @@ export default {
    consoleTabName: 'کنسول',
  
    // Original text: 'Container'
@@ -183,10 +185,10 @@ index 9eef7e1dc..46407248c 100644
    // Original text: 'Snapshots'
    snapshotsTabName: 'اسنپ شات ها',
 diff --git a/packages/xo-web/src/common/intl/locales/fr.js b/packages/xo-web/src/common/intl/locales/fr.js
-index f18bdb560..f7b889be2 100644
+index f18bdb560..e8672d1bd 100644
 --- a/packages/xo-web/src/common/intl/locales/fr.js
 +++ b/packages/xo-web/src/common/intl/locales/fr.js
-@@ -8,6 +8,79 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,80 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -230,6 +232,7 @@ index f18bdb560..f7b889be2 100644
 +  containersRemoveContainerWarning: "Supprimer le conteneur arrêté {name} ? Ses volumes nommés sont conservés.",
 +  containersRemoveImage: "Supprimer l’image",
 +  containersRemoveImageWarning: "Supprimer l’image {name} de la VM Docker ? Docker refuse si un conteneur l’utilise, même arrêté.",
++  containersImageInUse: "Utilisée par : {names}",
 +  containersRemoveKey: "Supprimer la clé d’accès",
 +  containersRemoveKeyWarning: "Supprimer la clé d’accès {name} ? Si sa VM existe encore, XOA-HL ne pourra plus jamais gérer les conteneurs de cette VM.",
 +  containersEmpty: "Aucun conteneur géré dans cette VM.",
@@ -266,7 +269,7 @@ index f18bdb560..f7b889be2 100644
    xhlAppearance: "Apparence",
    xhlTheme: "Thème",
    xhlColorMode: "Mode de couleur",
-@@ -1737,7 +1810,6 @@ export default {
+@@ -1737,7 +1811,6 @@ export default {
    consoleTabName: 'Console',
  
    // Original text: "Container"
@@ -275,10 +278,10 @@ index f18bdb560..f7b889be2 100644
    // Original text: "Snapshots"
    snapshotsTabName: 'Instantanés',
 diff --git a/packages/xo-web/src/common/intl/locales/he.js b/packages/xo-web/src/common/intl/locales/he.js
-index d1849df8a..d3c578e5f 100644
+index d1849df8a..89e3c26b2 100644
 --- a/packages/xo-web/src/common/intl/locales/he.js
 +++ b/packages/xo-web/src/common/intl/locales/he.js
-@@ -8,6 +8,79 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,80 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -322,6 +325,7 @@ index d1849df8a..d3c578e5f 100644
 +  containersRemoveContainerWarning: "Remove the stopped container {name}? Its named volumes are kept.",
 +  containersRemoveImage: "Remove image",
 +  containersRemoveImageWarning: "Remove the image {name} from the Docker VM? Docker refuses if a container uses it, even a stopped one.",
++  containersImageInUse: "In use by: {names}",
 +  containersRemoveKey: "Remove access key",
 +  containersRemoveKeyWarning: "Remove the access key {name}? If its VM still exists, XOA-HL can never manage that VM's containers again.",
 +  containersEmpty: "No managed containers on this VM.",
@@ -358,7 +362,7 @@ index d1849df8a..d3c578e5f 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -1420,7 +1493,6 @@ export default {
+@@ -1420,7 +1494,6 @@ export default {
    consoleTabName: undefined,
  
    // Original text: 'Container'
@@ -367,10 +371,10 @@ index d1849df8a..d3c578e5f 100644
    // Original text: 'Snapshots'
    snapshotsTabName: undefined,
 diff --git a/packages/xo-web/src/common/intl/locales/hu.js b/packages/xo-web/src/common/intl/locales/hu.js
-index 51db6bf79..4940024f0 100644
+index 51db6bf79..d906efe12 100644
 --- a/packages/xo-web/src/common/intl/locales/hu.js
 +++ b/packages/xo-web/src/common/intl/locales/hu.js
-@@ -8,6 +8,79 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,80 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -414,6 +418,7 @@ index 51db6bf79..4940024f0 100644
 +  containersRemoveContainerWarning: "Remove the stopped container {name}? Its named volumes are kept.",
 +  containersRemoveImage: "Remove image",
 +  containersRemoveImageWarning: "Remove the image {name} from the Docker VM? Docker refuses if a container uses it, even a stopped one.",
++  containersImageInUse: "In use by: {names}",
 +  containersRemoveKey: "Remove access key",
 +  containersRemoveKeyWarning: "Remove the access key {name}? If its VM still exists, XOA-HL can never manage that VM's containers again.",
 +  containersEmpty: "No managed containers on this VM.",
@@ -450,7 +455,7 @@ index 51db6bf79..4940024f0 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -1619,7 +1692,6 @@ export default {
+@@ -1619,7 +1693,6 @@ export default {
    consoleTabName: 'Konzol',
  
    // Original text: "Container"
@@ -459,10 +464,10 @@ index 51db6bf79..4940024f0 100644
    // Original text: "Snapshots"
    snapshotsTabName: 'Pillanatképek',
 diff --git a/packages/xo-web/src/common/intl/locales/it.js b/packages/xo-web/src/common/intl/locales/it.js
-index f6e3c2f01..123416a64 100644
+index f6e3c2f01..a1129b0ac 100644
 --- a/packages/xo-web/src/common/intl/locales/it.js
 +++ b/packages/xo-web/src/common/intl/locales/it.js
-@@ -8,6 +8,79 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,80 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -506,6 +511,7 @@ index f6e3c2f01..123416a64 100644
 +  containersRemoveContainerWarning: "Remove the stopped container {name}? Its named volumes are kept.",
 +  containersRemoveImage: "Remove image",
 +  containersRemoveImageWarning: "Remove the image {name} from the Docker VM? Docker refuses if a container uses it, even a stopped one.",
++  containersImageInUse: "In use by: {names}",
 +  containersRemoveKey: "Remove access key",
 +  containersRemoveKeyWarning: "Remove the access key {name}? If its VM still exists, XOA-HL can never manage that VM's containers again.",
 +  containersEmpty: "No managed containers on this VM.",
@@ -542,7 +548,7 @@ index f6e3c2f01..123416a64 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -2559,7 +2632,6 @@ export default {
+@@ -2559,7 +2633,6 @@ export default {
    consoleTabName: 'Consolle',
  
    // Original text: 'Container'
@@ -551,10 +557,10 @@ index f6e3c2f01..123416a64 100644
    // Original text: 'Snapshots'
    snapshotsTabName: 'Istantanei',
 diff --git a/packages/xo-web/src/common/intl/locales/ja.js b/packages/xo-web/src/common/intl/locales/ja.js
-index b4e3074de..fd3962874 100644
+index b4e3074de..9c311bd7f 100644
 --- a/packages/xo-web/src/common/intl/locales/ja.js
 +++ b/packages/xo-web/src/common/intl/locales/ja.js
-@@ -8,6 +8,79 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,80 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -598,6 +604,7 @@ index b4e3074de..fd3962874 100644
 +  containersRemoveContainerWarning: "停止中のコンテナー {name} を削除しますか？名前付きボリュームは保持されます。",
 +  containersRemoveImage: "イメージを削除",
 +  containersRemoveImageWarning: "Docker VM からイメージ {name} を削除しますか？停止中を含め、コンテナーが使用している場合は Docker が拒否します。",
++  containersImageInUse: "使用中のコンテナー: {names}",
 +  containersRemoveKey: "アクセスキーを削除",
 +  containersRemoveKeyWarning: "アクセスキー {name} を削除しますか？ VM がまだ存在する場合、XOA-HL はその VM のコンテナーを二度と管理できなくなります。",
 +  containersEmpty: "このVMに管理対象コンテナーはありません。",
@@ -634,7 +641,7 @@ index b4e3074de..fd3962874 100644
    xhlAppearance: "外観",
    xhlTheme: "テーマ",
    xhlColorMode: "カラーモード",
-@@ -3237,7 +3310,6 @@ export default {
+@@ -3237,7 +3311,6 @@ export default {
    consoleTabName: 'コンソール',
  
    // Original text: "Container"
@@ -643,10 +650,10 @@ index b4e3074de..fd3962874 100644
    // Original text: "Snapshots"
    snapshotsTabName: 'スナップショット',
 diff --git a/packages/xo-web/src/common/intl/locales/pl.js b/packages/xo-web/src/common/intl/locales/pl.js
-index ed17a4f42..09ccf133c 100644
+index ed17a4f42..5511859ba 100644
 --- a/packages/xo-web/src/common/intl/locales/pl.js
 +++ b/packages/xo-web/src/common/intl/locales/pl.js
-@@ -8,6 +8,79 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,80 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -690,6 +697,7 @@ index ed17a4f42..09ccf133c 100644
 +  containersRemoveContainerWarning: "Remove the stopped container {name}? Its named volumes are kept.",
 +  containersRemoveImage: "Remove image",
 +  containersRemoveImageWarning: "Remove the image {name} from the Docker VM? Docker refuses if a container uses it, even a stopped one.",
++  containersImageInUse: "In use by: {names}",
 +  containersRemoveKey: "Remove access key",
 +  containersRemoveKeyWarning: "Remove the access key {name}? If its VM still exists, XOA-HL can never manage that VM's containers again.",
 +  containersEmpty: "No managed containers on this VM.",
@@ -726,7 +734,7 @@ index ed17a4f42..09ccf133c 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -1423,7 +1496,6 @@ export default {
+@@ -1423,7 +1497,6 @@ export default {
    consoleTabName: 'Konsola',
  
    // Original text: "Container"
@@ -735,10 +743,10 @@ index ed17a4f42..09ccf133c 100644
    // Original text: "Snapshots"
    snapshotsTabName: 'Snapshoty',
 diff --git a/packages/xo-web/src/common/intl/locales/pt.js b/packages/xo-web/src/common/intl/locales/pt.js
-index b9c85346f..6deb44037 100644
+index b9c85346f..a1d2b7d8a 100644
 --- a/packages/xo-web/src/common/intl/locales/pt.js
 +++ b/packages/xo-web/src/common/intl/locales/pt.js
-@@ -8,6 +8,79 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,80 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -782,6 +790,7 @@ index b9c85346f..6deb44037 100644
 +  containersRemoveContainerWarning: "Remove the stopped container {name}? Its named volumes are kept.",
 +  containersRemoveImage: "Remove image",
 +  containersRemoveImageWarning: "Remove the image {name} from the Docker VM? Docker refuses if a container uses it, even a stopped one.",
++  containersImageInUse: "In use by: {names}",
 +  containersRemoveKey: "Remove access key",
 +  containersRemoveKeyWarning: "Remove the access key {name}? If its VM still exists, XOA-HL can never manage that VM's containers again.",
 +  containersEmpty: "No managed containers on this VM.",
@@ -818,7 +827,7 @@ index b9c85346f..6deb44037 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -1421,7 +1494,6 @@ export default {
+@@ -1421,7 +1495,6 @@ export default {
    consoleTabName: 'Console',
  
    // Original text: 'Container'
@@ -827,10 +836,10 @@ index b9c85346f..6deb44037 100644
    // Original text: "Snapshots"
    snapshotsTabName: 'Snapshots',
 diff --git a/packages/xo-web/src/common/intl/locales/ru.js b/packages/xo-web/src/common/intl/locales/ru.js
-index 0ed00994f..f27699190 100644
+index 0ed00994f..8536875d5 100644
 --- a/packages/xo-web/src/common/intl/locales/ru.js
 +++ b/packages/xo-web/src/common/intl/locales/ru.js
-@@ -8,6 +8,79 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,80 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -874,6 +883,7 @@ index 0ed00994f..f27699190 100644
 +  containersRemoveContainerWarning: "Remove the stopped container {name}? Its named volumes are kept.",
 +  containersRemoveImage: "Remove image",
 +  containersRemoveImageWarning: "Remove the image {name} from the Docker VM? Docker refuses if a container uses it, even a stopped one.",
++  containersImageInUse: "In use by: {names}",
 +  containersRemoveKey: "Remove access key",
 +  containersRemoveKeyWarning: "Remove the access key {name}? If its VM still exists, XOA-HL can never manage that VM's containers again.",
 +  containersEmpty: "No managed containers on this VM.",
@@ -910,7 +920,7 @@ index 0ed00994f..f27699190 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -3206,7 +3279,6 @@ export default {
+@@ -3206,7 +3280,6 @@ export default {
    consoleTabName: 'Консоль',
  
    // Original text: "Container"
@@ -919,10 +929,10 @@ index 0ed00994f..f27699190 100644
    // Original text: "Snapshots"
    snapshotsTabName: 'Снимки',
 diff --git a/packages/xo-web/src/common/intl/locales/sv.js b/packages/xo-web/src/common/intl/locales/sv.js
-index c94110715..7afb9b536 100644
+index c94110715..ef6d0191f 100644
 --- a/packages/xo-web/src/common/intl/locales/sv.js
 +++ b/packages/xo-web/src/common/intl/locales/sv.js
-@@ -8,6 +8,79 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,80 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -966,6 +976,7 @@ index c94110715..7afb9b536 100644
 +  containersRemoveContainerWarning: "Remove the stopped container {name}? Its named volumes are kept.",
 +  containersRemoveImage: "Remove image",
 +  containersRemoveImageWarning: "Remove the image {name} from the Docker VM? Docker refuses if a container uses it, even a stopped one.",
++  containersImageInUse: "In use by: {names}",
 +  containersRemoveKey: "Remove access key",
 +  containersRemoveKeyWarning: "Remove the access key {name}? If its VM still exists, XOA-HL can never manage that VM's containers again.",
 +  containersEmpty: "No managed containers on this VM.",
@@ -1002,7 +1013,7 @@ index c94110715..7afb9b536 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -1681,7 +1754,6 @@ export default {
+@@ -1681,7 +1755,6 @@ export default {
    consoleTabName: 'Konsol',
  
    // Original text: 'Container'
@@ -1011,10 +1022,10 @@ index c94110715..7afb9b536 100644
    // Original text: "Snapshots"
    snapshotsTabName: 'Snapshots',
 diff --git a/packages/xo-web/src/common/intl/locales/tr.js b/packages/xo-web/src/common/intl/locales/tr.js
-index caf4a85ab..1822eb523 100644
+index caf4a85ab..48e842e58 100644
 --- a/packages/xo-web/src/common/intl/locales/tr.js
 +++ b/packages/xo-web/src/common/intl/locales/tr.js
-@@ -8,6 +8,79 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,80 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -1058,6 +1069,7 @@ index caf4a85ab..1822eb523 100644
 +  containersRemoveContainerWarning: "Remove the stopped container {name}? Its named volumes are kept.",
 +  containersRemoveImage: "Remove image",
 +  containersRemoveImageWarning: "Remove the image {name} from the Docker VM? Docker refuses if a container uses it, even a stopped one.",
++  containersImageInUse: "In use by: {names}",
 +  containersRemoveKey: "Remove access key",
 +  containersRemoveKeyWarning: "Remove the access key {name}? If its VM still exists, XOA-HL can never manage that VM's containers again.",
 +  containersEmpty: "No managed containers on this VM.",
@@ -1094,7 +1106,7 @@ index caf4a85ab..1822eb523 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -2158,7 +2231,6 @@ export default {
+@@ -2158,7 +2232,6 @@ export default {
    consoleTabName: 'Konsol',
  
    // Original text: "Container"
@@ -1103,10 +1115,10 @@ index caf4a85ab..1822eb523 100644
    // Original text: "Snapshots"
    snapshotsTabName: "Snapshot'lar",
 diff --git a/packages/xo-web/src/common/intl/locales/zh.js b/packages/xo-web/src/common/intl/locales/zh.js
-index 7e01975dc..5fe57a369 100644
+index 7e01975dc..e31a915ab 100644
 --- a/packages/xo-web/src/common/intl/locales/zh.js
 +++ b/packages/xo-web/src/common/intl/locales/zh.js
-@@ -8,6 +8,79 @@ addLocaleData(reactIntlData)
+@@ -8,6 +8,80 @@ addLocaleData(reactIntlData)
  // ===================================================================
  
  export default {
@@ -1150,6 +1162,7 @@ index 7e01975dc..5fe57a369 100644
 +  containersRemoveContainerWarning: "Remove the stopped container {name}? Its named volumes are kept.",
 +  containersRemoveImage: "Remove image",
 +  containersRemoveImageWarning: "Remove the image {name} from the Docker VM? Docker refuses if a container uses it, even a stopped one.",
++  containersImageInUse: "In use by: {names}",
 +  containersRemoveKey: "Remove access key",
 +  containersRemoveKeyWarning: "Remove the access key {name}? If its VM still exists, XOA-HL can never manage that VM's containers again.",
 +  containersEmpty: "No managed containers on this VM.",
@@ -1187,10 +1200,10 @@ index 7e01975dc..5fe57a369 100644
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
 diff --git a/packages/xo-web/src/common/intl/messages.js b/packages/xo-web/src/common/intl/messages.js
-index 4050659f9..d14604532 100644
+index 4050659f9..7962cb44c 100644
 --- a/packages/xo-web/src/common/intl/messages.js
 +++ b/packages/xo-web/src/common/intl/messages.js
-@@ -4,6 +4,79 @@
+@@ -4,6 +4,80 @@
  const forEach = require('lodash/forEach')
  
  const messages = {
@@ -1234,6 +1247,7 @@ index 4050659f9..d14604532 100644
 +  containersRemoveContainerWarning: "Remove the stopped container {name}? Its named volumes are kept.",
 +  containersRemoveImage: "Remove image",
 +  containersRemoveImageWarning: "Remove the image {name} from the Docker VM? Docker refuses if a container uses it, even a stopped one.",
++  containersImageInUse: "In use by: {names}",
 +  containersRemoveKey: "Remove access key",
 +  containersRemoveKeyWarning: "Remove the access key {name}? If its VM still exists, XOA-HL can never manage that VM's containers again.",
 +  containersEmpty: "No managed containers on this VM.",
@@ -1270,7 +1284,7 @@ index 4050659f9..d14604532 100644
    xhlAppearance: "Appearance",
    xhlTheme: "Theme",
    xhlColorMode: "Color mode",
-@@ -1363,7 +1436,6 @@ const messages = {
+@@ -1363,7 +1437,6 @@ const messages = {
    generalTabName: 'General',
    statsTabName: 'Stats',
    consoleTabName: 'Console',
@@ -1409,10 +1423,10 @@ index 000000000..fac7bccaa
 +}
 diff --git a/packages/xo-web/src/xo-app/containers/index.js b/packages/xo-web/src/xo-app/containers/index.js
 new file mode 100644
-index 000000000..fc13b913f
+index 000000000..7344140e1
 --- /dev/null
 +++ b/packages/xo-web/src/xo-app/containers/index.js
-@@ -0,0 +1,683 @@
+@@ -0,0 +1,703 @@
 +import _ from 'intl'
 +import Component from 'base-component'
 +import Icon from 'icon'
@@ -1443,6 +1457,21 @@ index 000000000..fc13b913f
 +const SUMMARY = { display: 'list-item', cursor: 'pointer' }
 +const LOGS = { maxHeight: '60vh', overflow: 'auto', whiteSpace: 'pre-wrap', wordBreak: 'break-all' }
 +// Docker lists a mapping once per address family; keep one entry per published port.
++// Docker writes the same image as nginx, docker.io/library/nginx:latest or, once the tag moves, an ID.
++const imageRef = name => {
++  const ref = (name || '').replace(/^docker\.io\//, '').replace(/^library\//, '')
++  return /:[^/]*$/.test(ref) || ref.includes('@') ? ref : ref + ':latest'
++}
++const imageUsers = (image, containers) => {
++  const ref = imageRef(image.Repository + ':' + image.Tag)
++  const id = (image.ID || '').replace(/^sha256:/, '')
++  return containers
++    .filter(c => {
++      const used = (c.Image || '').replace(/^sha256:/, '')
++      return imageRef(c.Image) === ref || (/^[a-f0-9]{12,64}$/.test(used) && id.startsWith(used))
++    })
++    .map(c => c.Names)
++}
 +const publishedPorts = text => {
 +  const ports = new Map()
 +  for (const [, host, target, protocol] of (text || '').matchAll(/:(\d+)->(\d+)\/(tcp|udp)/g))
@@ -1959,25 +1988,30 @@ index 000000000..fc13b913f
 +            </tr>
 +          </thead>
 +          <tbody>
-+            {data.images.map((image, i) => (
-+              <tr key={i}>
-+                <td>
-+                  {image.Repository}:{image.Tag}
-+                </td>
-+                <td>{image.Size}</td>
-+                <td>
-+                  <button
-+                    type='button'
-+                    className='btn btn-sm btn-secondary'
-+                    onClick={() =>
-+                      this._remove('removeImage', { vm, image: image.ID }, 'Image', image.Repository + ':' + image.Tag)
-+                    }
-+                  >
-+                    {_('containersRemove')}
-+                  </button>
-+                </td>
-+              </tr>
-+            ))}
++            {data.images.map((image, i) => {
++              // Docker refuses to remove an image a container uses, so the button is off.
++              const users = imageUsers(image, data.containers)
++              const name = image.Repository + ':' + image.Tag
++              return (
++                <tr key={i}>
++                  <td>{name}</td>
++                  <td>{image.Size}</td>
++                  <td>
++                    <button
++                      type='button'
++                      disabled={users.length > 0}
++                      className='btn btn-sm btn-secondary mr-1'
++                      onClick={() => this._remove('removeImage', { vm, image: image.ID }, 'Image', name)}
++                    >
++                      {_('containersRemove')}
++                    </button>
++                    {users.length > 0 && (
++                      <span className='text-muted'>{_('containersImageInUse', { names: users.join(', ') })}</span>
++                    )}
++                  </td>
++                </tr>
++              )
++            })}
 +          </tbody>
 +        </table>
 +      </div>

@@ -133,6 +133,18 @@ async function tests() {
   assert.equal(confirmed.body, 'containersRemoveImageWarning{"name":"httpd:alpine"}')
   assert.equal(calls.length, count)
   cancelled = false
+  // Images a container uses, by short name, full name or ID after the tag moved, cannot be removed.
+  const saved = page.state.overview
+  const image = (ID, Repository, Tag) => ({ ID: 'sha256:' + ID.repeat(64), Repository, Tag, Size: '1MB' })
+  page.setState({ overview: { ...saved,
+    containers: [...saved.containers, { ID: 'f'.repeat(64), Names: 'pinned', Image: '1'.repeat(12), State: 'exited', Status: '', Ports: '' }],
+    images: [image('2', 'docker.io/library/nginx', 'alpine'), image('3', 'busybox', 'latest'), image('1', '<none>', '<none>'), image('4', 'httpd', 'alpine')] } })
+  const imageRows = all(view.toJSON(), 'tr').filter(row => all(row, 'td').length === 3)
+  assert.deepEqual(imageRows.map(row => all(row, 'button')[0].props.disabled), [true, true, true, false])
+  assert.ok(JSON.stringify(imageRows[0]).includes('containersImageInUse{\\"names\\":\\"web\\"}'))
+  assert.ok(JSON.stringify(imageRows[1]).includes('old') && JSON.stringify(imageRows[2]).includes('pinned'))
+  assert.ok(!JSON.stringify(imageRows[3]).includes('containersImageInUse'))
+  page.setState({ overview: saved })
   // Poll does not overlap mutations.
   let complete
   pending = new Promise(resolve => { complete = resolve })
@@ -244,6 +256,6 @@ async function tests() {
   assert.equal(strong, '2 / 3')
   const before = timers.size
   card.unmount(); assert.equal(timers.size, before - 1)
-  console.log('Container UI tests passed: first run, defaults, limits, downloads, queued mutations, error separation, unused keys, remove dialogs per section, admin gate, logs dialog, port links, feature switch, dashboard card and its retry')
+  console.log('Container UI tests passed: first run, defaults, limits, downloads, queued mutations, error separation, unused keys, remove dialogs per section, images in use, admin gate, logs dialog, port links, feature switch, dashboard card and its retry')
 }
 tests().catch(error => { console.error(error); process.exitCode = 1 })
