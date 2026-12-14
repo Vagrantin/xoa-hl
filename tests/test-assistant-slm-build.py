@@ -193,10 +193,33 @@ class Agent(unittest.TestCase):
         failed = next(c for c in checks if c['check'] == 'service redis')
         self.assertIn('redis-server.service', failed['detail'])
 
+    def test_missing_package_lists_ranked_candidates(self):
+        spec = {**SPEC, 'software': {**SPEC['software'], 'packages': ['apache']}}
+        output = '@@cloud error\n@@pkg apache missing\n@@alt apache apache2-bin apacheds apache2 libapache-x bad;name\n'
+        checks, _ = agent.evaluate(spec, agent.software(spec), output)
+        detail = next(c for c in checks if c['check'] == 'package apache')['detail']
+        self.assertIn('candidates: apache2, apacheds, apache2-bin, libapache-x', detail)
+        self.assertNotIn('bad;name', detail)
+
+    def test_cloud_init_error_is_soft_only_after_a_repair(self):
+        output = '\n'.join(['@@cloud error', '@@hostname web-01', '@@pkg nginx ok', '@@svc nginx active', '@@port 80 ok',
+                            '@@disk %d' % (10 * GIB), '@@mem 2000000', '@@cpus 2'])
+        first, _ = agent.evaluate(SPEC, agent.software(SPEC), output)
+        self.assertTrue(next(c for c in first if c['check'] == 'cloud-init')['hard'])
+        later, _ = agent.evaluate(SPEC, agent.software(SPEC), output, repaired=True)
+        cloud = next(c for c in later if c['check'] == 'cloud-init')
+        self.assertFalse(cloud['ok'])
+        self.assertFalse(cloud['hard'])
+
     def test_policy_budgets(self):
         self.assertIsNone(agent.policy({'action': 'reboot_vm', 'packages': []}, [], SPEC))
         self.assertEqual(agent.policy({'action': 'reboot_vm', 'packages': []}, [{'action': 'reboot_vm'}] * 2, SPEC), 'repeated_step')
-        self.assertEqual(agent.policy({'action': 'recreate_vm', 'packages': []}, [{'action': 'recreate_vm'}], SPEC), 'recreate_budget')
+        self.assertEqual(agent.policy({'action': 'recreate_vm', 'packages': []}, [{'action': 'recreate_vm'}], SPEC, 'no_ssh'), 'recreate_budget')
+        self.assertEqual(agent.policy({'action': 'recreate_vm', 'packages': []}, [], SPEC, 'checked'), 'recreate_reachable')
+        self.assertIsNone(agent.policy({'action': 'recreate_vm', 'packages': []}, [], SPEC, 'no_address'))
+        failed = [{'action': 'install_packages', 'packages': ['mysql-server'], 'ok': False}]
+        self.assertEqual(agent.policy({'action': 'install_packages', 'packages': ['mysql-server']}, failed, SPEC), 'no_progress')
+        self.assertIsNone(agent.policy({'action': 'install_packages', 'packages': ['default-mysql-server']}, failed, SPEC))
         self.assertEqual(agent.policy({'action': 'wait', 'packages': []}, [{'action': 'wait'}] * 3, SPEC), 'wait_budget')
         self.assertEqual(agent.policy({'action': 'install_packages', 'packages': []}, [], SPEC), 'no_packages')
         self.assertEqual(agent.policy({'action': 'wait', 'packages': []}, [{'action': 'x'}] * 6, SPEC), 'step_budget')
@@ -218,7 +241,7 @@ class Agent(unittest.TestCase):
         self.assertEqual((result['action'], result['refused'], result['proposed']), ('give_up', 'laya_denied', 'install_packages'))
 
     def test_plan_without_guard_refuses_destructive_steps_only(self):
-        result = self._plan({'action': 'recreate_vm', 'packages': [], 'services': [], 'reason': 'x'})
+        result = self._plan({'action': 'grow_memory', 'packages': [], 'services': [], 'reason': 'x'})
         self.assertEqual((result['action'], result['refused']), ('give_up', 'guard_unavailable'))
         result = self._plan({'action': 'restart_services', 'packages': [], 'services': ['nginx'], 'reason': 'x'})
         self.assertEqual(result['action'], 'restart_services')

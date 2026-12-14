@@ -8,7 +8,7 @@ const spec = { name: 'web-01', template: 'debian-13-cloud', vcpus: 1, memory_mb:
 const bindings = { host: 'h1', template: 't1', sr: 'sr1', network: 'n1' }
 const templateDisks = [{ userdevice: '0', size_bytes: 3 * GIB, sr_id: 'sr1' }]
 
-function harness(script) {
+function harness(script, jobSpec = spec) {
   const vms = new Map(), calls = [], records = []
   let clock = 0, created = 0
   const xo = { getObject: (id) => { const vm = vms.get(id) ?? (id === 'vif-1' ? { MAC: 'aa:bb:cc:dd:ee:ff' } : null); if (!vm) throw new Error('no object'); return vm } }
@@ -20,7 +20,7 @@ function harness(script) {
     return true
   }
   const agent = async message => script(message, { vms, calls })
-  const job = createBuildJob({ proposalId: 'p1', request: 'debian web server', spec, bindings, templateDisks, xo, callApi, agent,
+  const job = createBuildJob({ proposalId: 'p1', request: 'debian web server', spec: jobSpec, bindings, templateDisks, xo, callApi, agent,
     record: async (event, detail) => records.push([event, detail]), auth: async () => {}, config: { build: { admin_ssh_keys: ['ssh-ed25519 AAAAadmin'] } }, applianceAddress: '192.168.0.60',
     clock: () => clock, sleep: async ms => { clock += ms } })
   return { job, vms, calls, records }
@@ -65,6 +65,29 @@ function harness(script) {
   assert.equal(job.view().steps.find(step => step.kind === 'decision').action, 'install_packages')
 }
 
+// A repair replaces only the failing name; the next probe is told a repair ran.
+{
+  let probes = 0, second = null
+  const twoPackages = structuredClone(spec)
+  twoPackages.software.packages = ['nginx', 'php']
+  const { job } = harness(message => {
+    if (message.op === 'prepare') return { cloud_config: '#cloud-config\n{}\n' }
+    if (message.op === 'probe' && ++probes === 1) {
+      assert.equal(message.repaired, false)
+      return { phase: 'checked', ip: '192.168.0.80', ok: false, checks: [{ check: 'package nginx', ok: true, hard: true }, { check: 'package php', ok: false, hard: true }] }
+    }
+    if (message.op === 'probe') { second = structuredClone(message); return { phase: 'checked', ip: '192.168.0.80', ok: true, checks: [] } }
+    if (message.op === 'plan') return { action: 'install_packages', packages: ['php-fpm'], services: [], guard: { decision: 'allow', p: 0.9 } }
+    if (message.op === 'apply') return { ok: true }
+    return {}
+  }, twoPackages)
+  await job.create(); await job.run()
+  assert.equal(job.view().status, 'ready')
+  assert.equal(second.repaired, true)
+  assert.deepEqual(second.spec.software.packages, ['nginx', 'php-fpm'])
+  assert.deepEqual(twoPackages.software.packages, ['nginx', 'php'])
+}
+
 // The agent's give_up (for example a Laya veto) ends the build as failed, VM kept.
 {
   const { job, calls } = harness(message => {
@@ -78,12 +101,12 @@ function harness(script) {
   assert.ok(!calls.some(([method]) => method === 'vm.delete'))
 }
 
-// Recreate deletes only the job's own VM and builds a new one with fresh keys.
+// Recreate deletes only the job's own, never reachable VM and builds a new one with fresh keys.
 {
-  let probes = 0, prepared = 0
+  let prepared = 0
   const { job, calls, vms, records } = harness(message => {
     if (message.op === 'prepare') { prepared++; return { cloud_config: '#cloud-config\n{}\n' } }
-    if (message.op === 'probe') return ++probes === 1 ? { phase: 'checked', ip: '192.168.0.80', ok: false, checks: [] } : { phase: 'checked', ip: '192.168.0.81', ok: true, checks: [] }
+    if (message.op === 'probe') return prepared === 1 ? { phase: 'no_ssh', ip: '192.168.0.80' } : { phase: 'checked', ip: '192.168.0.81', ok: true, checks: [] }
     if (message.op === 'plan') return { action: 'recreate_vm', packages: [], services: [] }
     return {}
   })
@@ -123,7 +146,11 @@ function harness(script) {
 
 // Budgets mirrored in the bridge.
 assert.equal(allowedStep({ action: 'reboot_vm' }, [{ action: 'reboot_vm' }, { action: 'reboot_vm' }]), 'repeated_step')
-assert.equal(allowedStep({ action: 'recreate_vm' }, [{ action: 'recreate_vm' }]), 'recreate_budget')
+assert.equal(allowedStep({ action: 'recreate_vm' }, [{ action: 'recreate_vm' }], 'no_address'), 'recreate_budget')
+assert.equal(allowedStep({ action: 'recreate_vm' }, [], 'checked'), 'recreate_reachable')
+assert.equal(allowedStep({ action: 'recreate_vm' }, [], 'no_login'), null)
+assert.equal(allowedStep({ action: 'install_packages', packages: ['mysql-server'] }, [{ action: 'install_packages', packages: ['mysql-server'], ok: false }]), 'no_progress')
+assert.equal(allowedStep({ action: 'install_packages', packages: ['default-mysql-server'] }, [{ action: 'install_packages', packages: ['mysql-server'], ok: false }]), null)
 assert.equal(allowedStep({ action: 'delete_host' }, []), 'unknown_step')
 assert.equal(allowedStep({ action: 'install_packages', packages: ['x; rm -rf /'] }, []), 'invalid_step')
 assert.equal(allowedStep({ action: 'wait' }, Array(6).fill({ action: 'x' })), 'step_budget')

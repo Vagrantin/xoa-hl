@@ -29,6 +29,7 @@ JOB_ID = re.compile(r'^[a-f0-9]{32}$')
 NAME = re.compile(r'^[a-z0-9][a-z0-9.+_-]{0,62}$')
 HOST = re.compile(r'^[a-z0-9][a-z0-9-]{0,62}$')
 FAMILIES = {'debian', 'rhel', 'alpine'}
+UNREACHABLE = ('no_address', 'no_ssh', 'no_login')
 MAX_INPUT = 1024 * 1024
 SSH_KEY = re.compile(r'^(ssh-ed25519|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ssh-rsa) [A-Za-z0-9+/=]{16,4096}( [^\x00-\x1f]{0,128})?$')
 # Fixed repair policy; the bridge enforces the same limits again.
@@ -163,13 +164,18 @@ def check_script(sw):
     q = lambda values: ' '.join(shlex.quote(v) for v in values)
     has = {'debian': "dpkg-query -W -f='${Status}' \"$p\" 2>/dev/null | grep -q 'install ok installed'",
            'rhel': 'rpm -q "$p" >/dev/null 2>&1', 'alpine': 'apk info -e "$p" >/dev/null 2>&1'}[sw['family']]
+    # Real names from the VM's repositories, so a repair picks an existing package.
+    alt = {'debian': 'apt-cache search --names-only "$p" 2>/dev/null | cut -d" " -f1',
+           'rhel': 'sudo -n dnf -q -C list --available "*$p*" 2>/dev/null | awk \'NR>1 {sub(/\\.[^.]*$/, "", $1); print $1}\'',
+           'alpine': 'apk search -q "$p" 2>/dev/null'}[sw['family']]
     return '\n'.join([
         'export LC_ALL=C',
         'echo "@@cloud $(cloud-init status 2>/dev/null | sed -n \'s/^status: //p\')"',
         'cloud-init status --long 2>/dev/null | grep -iE "error|recoverable" | head -5 | sed "s/^/@@cloudlog /"',
         'grep -iE "^(E:|Error|No match|Unable to locate|Failed)" /var/log/cloud-init-output.log 2>/dev/null | tail -5 | sed "s/^/@@installlog /"',
         'echo "@@hostname $(hostname)"',
-        'for p in %s; do if %s; then echo "@@pkg $p ok"; else echo "@@pkg $p missing"; fi; done' % (q(sw['packages']), has),
+        'for p in %s; do if %s; then echo "@@pkg $p ok"; else echo "@@pkg $p missing"; echo "@@alt $p $(%s | awk \'{print length($0), $0}\' | sort -n | cut -d" " -f2 | head -40 | tr "\\n" " ")"; fi; done'
+        % (q(sw['packages']), has, alt),
         'for s in %s; do echo "@@svc $s $(systemctl is-active "$s" 2>/dev/null || true)"; done' % q(sw['services']),
         'for s in %s; do systemctl list-unit-files --type=service --no-legend 2>/dev/null | awk \'{print $1}\' | grep -i "$s" | head -3 | sed "s/^/@@unit $s /"; done'
         % q(sw['services']),
@@ -180,19 +186,32 @@ def check_script(sw):
         'echo "@@cpus $(nproc)"', ''])
 
 
-def evaluate(spec, sw, output):
+def ranked(package, found):
+    """Likely replacements first: the exact name, then variants of it, then shortest; libraries last."""
+    side = ('lib', '-dev', '-doc', '-dbg', '-core', '-common', '-client', 'golang-', 'python3-')
+    key = lambda n: (n != package, not (n.startswith(package + '-') or n.endswith('-' + package)), any(x in n for x in side), len(n), n)
+    return sorted({n for n in found if NAME.fullmatch(n)}, key=key)[:4]
+
+
+def evaluate(spec, sw, output, repaired=False):
     lines = [line[2:] for line in output.splitlines() if line.startswith('@@')]
     get = lambda key: [line[len(key) + 1:] for line in lines if line.split(' ', 1)[0] == key]
     cloud = (get('cloud') or [''])[0].strip()
     checks = []
     add = lambda name, ok, detail='', hard=True: checks.append({'check': name, 'ok': ok, 'detail': detail[:300], 'hard': hard})
     logs = '; '.join(get('cloudlog') + get('installlog'))[:300]
-    add('cloud-init', cloud == 'done', 'status ' + (cloud or 'unknown') + ('; ' + logs if logs else ''))
+    # After a successful repair the package and service checks below decide, not the first boot's error.
+    soft = repaired and cloud == 'error'
+    add('cloud-init', cloud == 'done', 'status ' + (cloud or 'unknown') + ('; ' + logs if logs else ''), hard=not soft)
     host = (get('hostname') or [''])[0].strip()
     add('hostname', host.split('.')[0] == spec['name'], 'hostname ' + host)
     states = dict(item.split(' ', 1) for item in get('pkg') if ' ' in item)
+    alternatives = {item.split(' ', 1)[0]: ranked(item.split(' ', 1)[0], item.split()[1:]) for item in get('alt')}
     for package in sw['packages']:
-        add('package ' + package, states.get(package) == 'ok', 'not installed' if states.get(package) != 'ok' else '')
+        ok = states.get(package) == 'ok'
+        errors = [line for line in get('installlog') if package in line][:1]
+        detail = '' if ok else '; '.join(['not installed'] + errors + ['candidates: ' + (', '.join(alternatives.get(package, [])) or 'none found')])
+        add('package ' + package, ok, detail)
     units = {}
     for item in get('unit'):
         service, _, unit = item.partition(' ')
@@ -229,7 +248,7 @@ def probe(message):
     code, out, err = ssh(folder, ip, check_script(sw), 90)
     if code != 0 and '@@cloud' not in out:
         return {'phase': 'no_login', 'ip': ip, 'source': source, 'detail': err.strip()[:200]}
-    checks, cloud = evaluate(spec, sw, out)
+    checks, cloud = evaluate(spec, sw, out, message.get('repaired') is True)
     if cloud in ('running', 'not started', 'not run', ''):
         return {'phase': 'installing', 'ip': ip, 'source': source}
     return {'phase': 'checked', 'ip': ip, 'source': source, 'checks': checks,
@@ -248,7 +267,7 @@ def describe(step, spec):
             'give_up': 'Stop the automatic build and ask a human.'}[step['action']]
 
 
-def policy(step, history, spec):
+def policy(step, history, spec, phase=None):
     """Fixed limits. Returns a refusal reason or None."""
     action = step['action']
     done = [h['action'] for h in history]
@@ -264,6 +283,12 @@ def policy(step, history, spec):
         return 'memory_budget'
     if action == 'install_packages' and not step['packages']:
         return 'no_packages'
+    if action == 'install_packages' and any(h['action'] == action and h.get('ok') is False and set(h.get('packages') or []) == set(step['packages'])
+                                            for h in history):
+        return 'no_progress'
+    # A reachable machine is repaired in place; a rebuild from the same plan would fail the same way.
+    if action == 'recreate_vm' and phase not in UNREACHABLE:
+        return 'recreate_reachable'
     return None
 
 
@@ -287,7 +312,7 @@ def plan(message):
     spec, history = message['spec'], message.get('history') or []
     software(spec)
     failures = [c for c in message.get('checks') or [] if not c.get('ok') and c.get('hard', True)]
-    if message.get('phase') in ('no_address', 'no_ssh', 'no_login') and not failures:
+    if message.get('phase') in UNREACHABLE and not failures:
         failures = [{'check': message['phase'], 'detail': 'the machine did not become reachable in time'}]
     slm_module = load('slm', 'xoa-hl-slm.py')
     try:
@@ -299,7 +324,7 @@ def plan(message):
         step['memory_mb'] = min(spec['memory_mb'] * 2, int(message.get('memory_cap_mb') or 4096))
         if step['memory_mb'] <= spec['memory_mb']:
             return {**step, 'action': 'give_up', 'refused': 'memory_cap', 'slm_ms': ms}
-    refusal = policy(step, history, spec)
+    refusal = policy(step, history, spec, message.get('phase'))
     if refusal:
         return {**step, 'action': 'give_up', 'refused': refusal, 'proposed': step['action'], 'slm_ms': ms}
     text = describe(step, spec)
@@ -324,7 +349,8 @@ def apply(message):
         packages = names(step['packages'], 4)
         install = {'debian': 'sudo DEBIAN_FRONTEND=noninteractive apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q %s',
                    'rhel': 'sudo dnf -y -q install %s', 'alpine': 'sudo apk add %s'}[sw['family']] % q(packages)
-        script = install + ('\nsudo systemctl enable --now %s' % q(sw['services']) if sw['services'] else '') + '\n'
+        # The step succeeds on the install alone; the service checks judge the services afterwards.
+        script = install + '\nrc=$?\n' + ('sudo systemctl enable --now %s || true\n' % q(sw['services']) if sw['services'] else '') + 'exit $rc\n'
         timeout = 900
     elif step['action'] == 'restart_services':
         services = names(step.get('services') or sw['services'], 3)

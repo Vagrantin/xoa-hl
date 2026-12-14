@@ -9,13 +9,14 @@ export const LIMITS = Object.freeze({ poll: 15000, reachMs: 12 * MINUTE, install
   maxSteps: 6, maxSame: 2, maxWait: 3, maxRecreate: 1, maxGrow: 2 })
 const STEPS = new Set(['wait', 'install_packages', 'restart_services', 'reboot_vm', 'grow_memory', 'recreate_vm', 'give_up'])
 const VM_METHODS = new Set(['vm.start', 'vm.restart', 'vm.stop', 'vm.set', 'vm.delete'])
-const WAITING = new Set(['no_address', 'no_ssh', 'no_login', 'installing'])
+const UNREACHABLE = new Set(['no_address', 'no_ssh', 'no_login'])
+const WAITING = new Set([...UNREACHABLE, 'installing'])
 const TERMINAL = new Set(['ready', 'failed', 'stopped'])
 
 export class GuardRefused extends Error {}
 
 // Same limits as the build agent's policy; the bridge never trusts the agent alone.
-export function allowedStep(step, history) {
+export function allowedStep(step, history, phase = null) {
   if (!step || !STEPS.has(step.action)) return 'unknown_step'
   if (step.action === 'give_up') return null
   const done = history.map(item => item.action)
@@ -28,6 +29,9 @@ export function allowedStep(step, history) {
   const names = value => Array.isArray(value) && value.length <= 4 && value.every(item => typeof item === 'string' && /^[a-z0-9][a-z0-9.+_-]{0,62}$/.test(item))
   if (!names(step.packages ?? []) || !names(step.services ?? [])) return 'invalid_step'
   if (step.action === 'install_packages' && !step.packages?.length) return 'no_packages'
+  const same = (a, b) => a.length === b.length && a.every(item => b.includes(item))
+  if (step.action === 'install_packages' && history.some(item => item.action === step.action && item.ok === false && same(item.packages ?? [], step.packages))) return 'no_progress'
+  if (step.action === 'recreate_vm' && !UNREACHABLE.has(phase)) return 'recreate_reachable'
   return null
 }
 
@@ -38,7 +42,14 @@ export function createBuildJob({ proposalId, request, spec: approved, bindings, 
   const spec = structuredClone(approved)
   const view = { job_id: jobId, status: 'creating', phase: null, vm_id: null, ip: null, steps: [], checks: [], admin_access: null, reason: null }
   const history = []
-  let stopped = false, started = 0
+  let stopped = false, started = 0, repaired = false
+  const passed = (kind, name) => view.checks.some(check => check.check === `${kind} ${name}` && check.ok === true)
+  // Each new name may replace one failing name; passing names and unreplaced failures stay checked.
+  const merge = (current, kind, added, limit) => {
+    const fresh = [...new Set(added)].filter(name => !current.includes(name))
+    const dropped = new Set(current.filter(name => !passed(kind, name)).slice(0, fresh.length))
+    return [...current.filter(name => !dropped.has(name)), ...fresh].slice(0, limit)
+  }
 
   const note = async (kind, detail = {}) => {
     view.steps.push({ at: Math.round(clock() / 1000), kind, ...detail })
@@ -72,7 +83,7 @@ export function createBuildJob({ proposalId, request, spec: approved, bindings, 
     params.memory = spec.memory_mb * 1024 ** 2
     const id = await guarded('vm.create', params)
     if (typeof id !== 'string' || !id) throw new Error('no vm id')
-    view.vm_id = id; view.ip = null; started = clock()
+    view.vm_id = id; view.ip = null; started = clock(); repaired = false
     view.status = 'booting'
     return id
   }
@@ -83,12 +94,15 @@ export function createBuildJob({ proposalId, request, spec: approved, bindings, 
     return false
   }
 
-  async function execute(step) {
+  async function execute(step, entry) {
     if (step.action === 'wait') return sleep(MINUTE)
     if (step.action === 'install_packages' || step.action === 'restart_services') {
       const result = await agentCall('apply', { step, ip: view.ip })
-      if (step.action === 'install_packages' && result.ok) spec.software.packages = [...step.packages]
-      if (step.action === 'restart_services' && result.ok && step.services?.length) spec.software.services = [...step.services].slice(0, 3)
+      // A repair replaces only names whose check failed; passing requirements stay checked.
+      if (step.action === 'install_packages' && result.ok) spec.software.packages = merge(spec.software.packages, 'package', step.packages, 4)
+      if (step.action === 'restart_services' && result.ok && step.services?.length) spec.software.services = merge(spec.software.services, 'service', step.services, 3)
+      if (result.ok) repaired = true
+      Object.assign(entry, { ok: result.ok === true, detail: typeof result.detail === 'string' ? result.detail.slice(-160) : '' })
       return note('applied', { action: step.action, ok: result.ok === true })
     }
     if (step.action === 'reboot_vm') {
@@ -131,7 +145,7 @@ export function createBuildJob({ proposalId, request, spec: approved, bindings, 
       while (true) {
         if (stopped) return await finish('stopped', 'stopped_by_admin')
         const facts = vmFacts()
-        const probe = await agentCall('probe', { addresses: facts.addresses, mac: facts.mac })
+        const probe = await agentCall('probe', { addresses: facts.addresses, mac: facts.mac, repaired })
         view.phase = probe.phase; if (probe.ip) view.ip = probe.ip
         if (probe.phase === 'installing') view.status = 'installing'
         else if (probe.phase === 'checked') { view.status = 'testing'; view.checks = probe.checks }
@@ -143,12 +157,13 @@ export function createBuildJob({ proposalId, request, spec: approved, bindings, 
         view.status = 'repairing'
         const step = await agentCall('plan', { request, phase: probe.phase, checks: probe.checks ?? [], history,
           laya: config.laya ?? null, slm: config.slm ?? null, memory_cap_mb: memoryCapMb })
-        const refusal = step.action === 'give_up' ? null : allowedStep(step, history)
+        const refusal = step.action === 'give_up' ? null : allowedStep(step, history, probe.phase)
         await note('decision', { action: refusal ? 'give_up' : step.action, proposed: step.proposed ?? null, refused: refusal ?? step.refused ?? null,
           reason: typeof step.reason === 'string' ? step.reason.slice(0, 160) : null, guard: step.guard ?? null, text: step.text ?? null })
         if (refusal || step.action === 'give_up') return await finish('failed', refusal ?? step.refused ?? 'model_gave_up')
-        history.push({ action: step.action, packages: step.packages ?? [], services: step.services ?? [] })
-        await execute(step)
+        const entry = { action: step.action, packages: step.packages ?? [], services: step.services ?? [] }
+        history.push(entry)
+        await execute(step, entry)
       }
     } catch (error) {
       await finish('failed', error instanceof GuardRefused ? error.message : 'build_error').catch(() => {})

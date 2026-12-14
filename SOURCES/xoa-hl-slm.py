@@ -155,7 +155,10 @@ Steps:
 - grow_memory: give the machine more memory (installers killed by lack of memory).
 - recreate_vm: delete this new machine and build it again from scratch (last resort).
 - give_up: nothing above can fix it; a human must look.
-Prefer the smallest step that fixes the failed checks. Do not repeat a step that already failed twice.
+Prefer the smallest step that fixes the failed checks.
+A package that is not installed: pick a replacement from its "candidates" (they exist in the machine's repositories).
+A service with another unit name: use the name from "unit files", without ".service".
+Never repeat a step with the same names when it already failed. recreate_vm only helps a machine that never became reachable.
 Answer with the JSON object only.'''
 
 
@@ -167,6 +170,13 @@ def repair_schema():
                            'reason': {'type': 'string', 'maxLength': 160}}}
 
 
+def tried(step):
+    names = ' '.join((step.get('packages') or []) + (step.get('services') or []))
+    outcome = {True: 'worked', False: 'failed'}.get(step.get('ok'), 'done')
+    detail = re.sub(r'[\x00-\x1f\x7f]+', ' ', str(step.get('detail') or ''))[-120:]
+    return '%s %s: %s%s' % (step.get('action'), names, outcome, (' (' + detail + ')') if detail and step.get('ok') is False else '')
+
+
 def repair(slm, request, spec, failures, history):
     software = spec.get('software') or {}
     user = ('Request: %s\nMachine: template %s, family %s, %s vCPU, %s MiB, %s GiB disk\n'
@@ -175,7 +185,7 @@ def repair(slm, request, spec, failures, history):
         ', '.join(software.get('packages', [])) or 'none', ', '.join(software.get('services', [])) or 'none',
         ', '.join(str(p) for p in software.get('ports', [])) or 'none',
         '\n'.join('- %s: %s' % (f['check'], f.get('detail', '')[:300]) for f in failures[:8]) or '- none',
-        ', '.join(h['action'] for h in history) or 'none')
+        '; '.join(tried(h) for h in history[-6:]) or 'none')
     value, ms = slm.ask(REPAIR_SYSTEM, user, repair_schema(), max_tokens=120)
     # The reason is shown to the administrator only: printable, single line.
     value['reason'] = re.sub(r'[\x00-\x1f\x7f]+', ' ', value['reason']).strip()
