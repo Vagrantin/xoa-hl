@@ -12,6 +12,21 @@ permissions:
   contents: read
 
 jobs:
+  llama:
+    # [slm] builds only the CPU inference runtime, for benchmarks on a lab appliance.
+    if: contains(github.event.head_commit.message, '[artifact]') || contains(github.event.head_commit.message, '[slm]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the pinned llama-server in AlmaLinux 9
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro" -v "$GITHUB_WORKSPACE/out:/out" almalinux:9 bash /repo/scripts/build-llama-server.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xoa-hl-llama-server
+          path: out/llama/*.tar.xz
+          retention-days: 5
+
   rpms:
     # Opt-in per push: only a commit whose message carries [artifact] builds.
     if: contains(github.event.head_commit.message, '[artifact]')
