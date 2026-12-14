@@ -1,4 +1,4 @@
-// Exercises the module added by 290-no-default-admin.patch (xcp-hl#388, xcp-hl#389).
+// Exercises the module added by 290-no-default-admin.patch (xcp-hl#368, xcp-hl#388, xcp-hl#389).
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -16,7 +16,7 @@ test.after(() => fs.rmSync(dir, { recursive: true }))
 const missing = () => Promise.reject(Object.assign(Error('missing'), { code: 'ENOENT' }))
 const b64 = v => Buffer.from(v).toString('base64')
 const none = async () => undefined
-const choose = o => m.chooseFirstAccount({ fromXenStore: none, fromDeployment: none, onImage: async () => true, ...o })
+const choose = o => m.chooseFirstAccount({ fromXenStore: none, fromDeployment: none, ...o })
 
 test('the deployment envelope gives the first account, special characters included', async () => {
   const read = async () => `XOA_EMAIL=${b64('a@b.test')}\nXOA_PASSWORD=${b64('p=$()`é')}\nSSH_PASSWORD=${b64('x')}\n`
@@ -27,20 +27,15 @@ test('a missing or incomplete envelope gives nothing, other errors are not hidde
   assert.equal(await m.readDeploymentAccount(async () => `XOA_EMAIL=${b64('a@b.test')}\nXOA_PASSWORD=\n`), undefined)
   await assert.rejects(m.readDeploymentAccount(() => Promise.reject(Object.assign(Error('no'), { code: 'EACCES' }))))
 })
-test('an image never creates the default account', async () => {
+test('no installation creates the default account, RPM or image', async () => {
   assert.equal(await choose({}), undefined)
   for (const partial of [{}, { email: 'a@b.test' }, { password: 'p' }]) assert.equal(await choose({ fromXenStore: async () => partial }), undefined)
   assert.deepEqual(await choose({ fromDeployment: async () => ({ email: 'a@b.test', password: 'p' }) }), { email: 'a@b.test', password: 'p' })
   assert.deepEqual(await choose({ fromXenStore: async () => ({ email: 'x@b.test', password: 'q' }) }), { email: 'x@b.test', password: 'q' })
 })
-test('outside the image the upstream default is unchanged', async () => {
-  const onImage = async () => false
-  assert.deepEqual(await choose({ onImage }), m.DEFAULT_ADMIN)
-  assert.deepEqual(await choose({ onImage, fromXenStore: async () => ({ email: 'a@b.test' }) }), { email: 'a@b.test', password: 'admin' })
-})
-test('image detection', async () => {
-  assert.equal(await m.isXoaHlImage(async () => 'built'), true)
-  assert.equal(await m.isXoaHlImage(missing), false)
+test('the server points the operator to the recovery command', () => {
+  assert.match(patch, /^\+.*log\.warn\(.*xo-server-recover-account/m)
+  assert.doesNotMatch(patch, /isXoaHlImage|onImage/)
 })
 test('only the default admin with the default password is refused on import', async () => {
   const verify = async (password, hash) => hash === `hash:${password}`
