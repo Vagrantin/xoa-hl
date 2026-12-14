@@ -4,6 +4,9 @@ The assistant turns a plain-language request into a VM proposal, and creates the
 VM only after an administrator approves it. Everything runs on the XOA-HL
 appliance: no hosted model, no outside call at request time.
 
+v2 (2026-12-14, branch only) adds a CPU language model, software installation
+and a build, test and repair loop: see [assistant-slm.md](assistant-slm.md).
+
 ## Why Laya and not a chat model
 
 Laya is a decision model, not a text generator. It answers typed questions
