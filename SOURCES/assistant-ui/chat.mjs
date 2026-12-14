@@ -8,7 +8,8 @@ export function createAssistantChat({ document, locale = 'en', enabled = false, 
   if (!bridge || ['send', 'cancel', 'decide'].some(method => typeof bridge[method] !== 'function')) throw new Error('An authenticated conversation bridge is required')
   const lang = language(locale), text = messages[lang]
   let destroyed = false, generation = 0, active = null, blocked = false, cancelling = false, deciding = false
-  const panel = createAssistantPanel({ ...options, document, locale: lang, enabled: true, onDecision: async payload => {
+  const panel = createAssistantPanel({ ...options, document, locale: lang, enabled: true,
+    onPoll: typeof bridge.get === 'function' ? id => bridge.get(id) : null, onDecision: async payload => {
     if (active || blocked || cancelling || deciding || destroyed) throw new Error('Conversation unavailable')
     deciding = true; controls()
     try { return await bridge.decide(payload) }

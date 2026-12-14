@@ -148,3 +148,26 @@ test('creation claims that do not match the mode are refused', () => {
   }
   ui.panel.destroy()
 })
+
+test('a build shows its progress and polls until it ends', async () => {
+  const software = { family: 'debian', packages: ['nginx'], services: ['nginx'], ports: [80], hard_ports: [] }
+  const live = plan({ mode: 'live', live_execution_available: true, spec: { ...spec, software } })
+  const step = (status, steps, extra = {}) => ({ ...live, status: status === 'ready' ? 'ready' : 'building', created: true, vm_id: 'vm-9',
+    build: { status, steps, terminal: status === 'ready', ip: '192.168.0.80', admin_access: false, reason: null, ...extra } })
+  const answers = [step('installing', [{ kind: 'created' }]), step('ready', [{ kind: 'created' }, { kind: 'passed' }])]
+  const polled = []
+  const ui = setup({ pollMs: 1, onDecision: async () => step('booting', []), onPoll: async id => { polled.push(id); return answers.shift() ?? step('ready', []) } })
+  assert.equal(ui.panel.showProposal(live), true)
+  assert.ok(ui.document.body.textContent.includes(messages.en.buildNotice))
+  assert.ok(ui.document.body.textContent.includes('nginx'))
+  ui.approve.click(); await flush()
+  for (let i = 0; i < 20 && ui.status.textContent !== messages.en.ready; i++) await new Promise(done => setTimeout(done, 5))
+  assert.equal(ui.status.textContent, messages.en.ready)
+  assert.ok(ui.document.body.textContent.includes(messages.en.buildStep.passed))
+  assert.ok(ui.document.body.textContent.includes(messages.en.buildNoKey))
+  const count = polled.length
+  await new Promise(done => setTimeout(done, 20))
+  assert.equal(polled.length, count, 'polling stops once the build is terminal')
+  assert.ok(polled.every(id => id === live.id))
+  ui.panel.destroy()
+})

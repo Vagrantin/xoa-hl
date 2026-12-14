@@ -20,7 +20,7 @@ def execute(message, store):
     action = message.get('action')
     extra = {'begin': {'request'}, 'revoke': {'turn_id', 'reason'}, 'get': {'id'},
              'decide': {'id', 'decision', 'snapshot'}, 'propose': {'turn_id', 'request', 'spec', 'snapshot', 'live', 'replaces'},
-             'complete': {'id', 'vm_id', 'error'}}.get(action)
+             'complete': {'id', 'vm_id', 'error'}, 'build': {'id', 'event', 'detail'}}.get(action)
     if extra is None or set(message) != {'owner', 'session', 'action'} | extra:
         raise ValueError('invalid command')
     owner, session = message['owner'], message['session']
@@ -44,6 +44,8 @@ def execute(message, store):
         return store.get(owner, session, message['id'])
     if action == 'complete':
         return store.complete(owner, session, message['id'], vm_id=message['vm_id'], error=message['error'])
+    if action == 'build':
+        return store.build(owner, session, message['id'], message['event'], message['detail'])
     result = store.decide(owner, session, message['id'], message['decision'], message['snapshot'])
     if result['status'] == 'executing':
         result = {**result, 'execution': store.execution(owner, session, message['id'])}

@@ -51,6 +51,8 @@ def validate(spec, snapshot, now, max_age=30):
         elif kind == 'array':
             if not isinstance(value, list) or len(value) > rule['maxItems'] or not all(isinstance(item, str) and 1 <= len(item) <= rule['items']['maxLength'] for item in value) or len(set(value)) != len(value):
                 raise Rejected('invalid_schema')
+        elif kind == 'object' and key == 'software':
+            valid_software(value, rule)
         else:
             raise Rejected('unsupported_schema')
     data = snapshot.get('data', {})
@@ -96,6 +98,9 @@ def validate(spec, snapshot, now, max_age=30):
         template = next(r for r in data['templates'] if r['name'] == spec['template'])
         if snapshot['version'] == 3:
             template_disk(template, spec['disk_gb'])
+        # Building and testing needs a cloud-init template of the same family.
+        if 'software' in spec and template.get('cloud') != spec['software']['family']:
+            raise Rejected('template_not_cloud')
         if sr['free_gb'] < spec['disk_gb']:
             raise Rejected('insufficient_storage')
         possible = [h for h in hosts if h['enabled'] and h['running'] and h['cpus'] >= spec['vcpus'] and capacity_mb(h) >= spec['memory_mb'] and all(h['id'] in item['eligible_hosts'] for item in (sr, network, template))]
@@ -105,6 +110,23 @@ def validate(spec, snapshot, now, max_age=30):
         raise Rejected('invalid_snapshot')
     # Fully resolve an omitted host before presenting the immutable proposal.
     return {**spec, 'host': sorted(h['name'] for h in possible)[0] if 'host' not in spec else spec['host']}
+
+
+def valid_software(value, rule):
+    props = rule['properties']
+    if not isinstance(value, dict) or set(value) != set(rule['required']) or value['family'] not in props['family']['enum']:
+        raise Rejected('invalid_schema')
+    for key in ('packages', 'services'):
+        items = value[key]
+        if not isinstance(items, list) or len(items) > props[key]['maxItems'] or len(set(items)) != len(items) or not all(
+                isinstance(item, str) and re.fullmatch(props[key]['items']['pattern'], item) and len(item) <= 63 for item in items):
+            raise Rejected('invalid_schema')
+    for key in ('ports', 'hard_ports'):
+        items = value[key]
+        if not isinstance(items, list) or len(items) > 3 or len(set(items)) != len(items) or not all(type(p) is int and 1 <= p <= 65535 for p in items):
+            raise Rejected('invalid_schema')
+    if not set(value['hard_ports']) <= set(value['ports']):
+        raise Rejected('invalid_schema')
 
 
 def template_disk(template, disk_gb):
@@ -206,7 +228,7 @@ class Proposals:
         live = row['mode'] == 'live'
         result = {'id': row['id'], 'spec': json.loads(row['spec']), 'digest': row['digest'],
                   'expires_at': row['expires'], 'status': row['status'], 'mode': 'live' if live else 'propose_only',
-                  'created': row['status'] == 'created', 'live_execution_available': live}
+                  'created': row['status'] in ('created', 'building', 'ready', 'build_failed'), 'live_execution_available': live}
         if row['vm_id']:
             result['vm_id'] = row['vm_id']
         return result
@@ -325,7 +347,30 @@ class Proposals:
         row = self.db.execute("SELECT * FROM proposals WHERE id=? AND owner=? AND session=? AND status='executing'", (ident, owner, session)).fetchone()
         if row is None:
             raise Rejected('proposal_unavailable')
-        return {'spec': json.loads(row['spec']), 'resource_ids': json.loads(row['resource_ids'])}
+        return {'spec': json.loads(row['spec']), 'resource_ids': json.loads(row['resource_ids']), 'request': row['request']}
+
+    BUILD_EVENTS = {'build_started': 'building', 'build_step': None, 'vm_replaced': None, 'build_ready': 'ready', 'build_failed': 'build_failed'}
+
+    def build(self, owner, session, ident, event, detail):
+        """Record the build-and-test loop of a created VM. Terminal outcomes are written once."""
+        self.actor(owner, session)
+        if event not in self.BUILD_EVENTS or not isinstance(detail, dict) or len(canonical(detail).encode()) > 16384:
+            raise Rejected('invalid_build_event')
+        with self.transaction():
+            row = self.db.execute("SELECT * FROM proposals WHERE id=? AND owner=? AND session=? AND status IN ('created','building')",
+                                  (ident, owner, session)).fetchone()
+            if row is None:
+                raise Rejected('proposal_unavailable')
+            if event == 'vm_replaced':
+                vm_id = detail.get('vm_id')
+                if not isinstance(vm_id, str) or not 0 < len(vm_id) <= 256:
+                    raise Rejected('invalid_build_event')
+                self.db.execute('UPDATE proposals SET vm_id=? WHERE id=?', (vm_id, ident))
+            status = self.BUILD_EVENTS[event]
+            if status:
+                self.db.execute('UPDATE proposals SET status=? WHERE id=?', (status, ident))
+            self.event(owner, session, ident, event, detail)
+            return {'status': status or row['status']}
 
     def complete(self, owner, session, ident, *, vm_id=None, error=None):
         """Record the XO outcome of an executing plan once; later reports are refused."""

@@ -64,6 +64,70 @@
       },
       "maxItems": 32,
       "uniqueItems": true
+    },
+    "software": {
+      "type": "object",
+      "description": "Cloud-init build: packages to install and what must work afterwards. Only for templates tagged xoa-hl-cloud=<family>.",
+      "additionalProperties": false,
+      "required": [
+        "family",
+        "packages",
+        "services",
+        "ports",
+        "hard_ports"
+      ],
+      "properties": {
+        "family": {
+          "type": "string",
+          "enum": [
+            "debian",
+            "rhel",
+            "alpine"
+          ]
+        },
+        "packages": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[a-z0-9][a-z0-9.+_-]*$"
+          },
+          "maxItems": 4,
+          "uniqueItems": true
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[a-z0-9][a-z0-9.+_-]*$"
+          },
+          "maxItems": 3,
+          "uniqueItems": true
+        },
+        "ports": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "maxItems": 3,
+          "uniqueItems": true
+        },
+        "hard_ports": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "maxItems": 3,
+          "uniqueItems": true
+        }
+      }
     }
   }
 }

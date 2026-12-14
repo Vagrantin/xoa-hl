@@ -1,0 +1,29 @@
+[Unit]
+Description=Small language model (CPU) for the optional XOA-HL assistant (loopback only)
+Documentation=file:///usr/share/doc/xoa-hl-assistant/assistant-slm.md
+After=network.target
+ConditionPathExists=/etc/xoa-hl/slm.env
+
+[Service]
+User=xoa-hl-slm
+Group=xoa-hl-slm
+EnvironmentFile=/etc/xoa-hl/slm.env
+# Fail closed: without a key llama-server would accept any local caller.
+ExecStartPre=/bin/sh -c 'test -n "$${LLAMA_API_KEY}" && test -r "$${XOA_HL_SLM_MODEL}"'
+# One request at a time, 4k context: about 1.5 GB resident with Qwen3.5-2B Q4_K_M.
+ExecStart=/usr/libexec/xoa-hl/assistant/llama/llama-server -m ${XOA_HL_SLM_MODEL} --alias ${XOA_HL_SLM_NAME} \
+  --host 127.0.0.1 --port 8766 -c 4096 -np 1 --jinja --no-webui
+Restart=on-failure
+RestartSec=10
+# Under memory pressure the kernel kills the model before xo-server.
+OOMScoreAdjust=700
+Nice=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadOnlyPaths=/var/lib/xoa-hl-slm
+
+[Install]
+WantedBy=multi-user.target

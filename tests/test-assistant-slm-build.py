@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""SLM reading, build agent and build store events. No model, XO or VM: the SLM and Laya are faked."""
+import http.server
+import importlib.util
+import json
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, ROOT / 'SOURCES' / path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+engine = load('laya_engine_slm', 'xoa-hl-laya-engine.py')
+slm = load('slm_client', 'xoa-hl-slm.py')
+agent = load('build_agent', 'xoa-hl-build-agent.py')
+proposals = load('proposals_slm', 'xoa-hl-proposals.py')
+GIB = 1024 ** 3
+
+
+def inventory():
+    disk = lambda gb: [{'userdevice': '0', 'size_bytes': gb * GIB, 'sr_id': 'sr1'}]
+    return {'version': 3, 'complete': True, 'observed_at': time.time(), 'data': {
+        'hosts': [{'id': 'h1', 'name': 'dev', 'cpus': 8, 'memory_free_mb': 6000, 'memory_total_mb': 8000, 'enabled': True, 'running': True}],
+        'srs': [{'id': 'sr1', 'name': 'Local storage', 'free_gb': 300, 'eligible_hosts': ['h1']}],
+        'networks': [{'id': 'n1', 'name': 'LAN', 'eligible_hosts': ['h1'], 'management': True}],
+        'templates': [
+            {'id': 't1', 'name': 'debian-13-cloud', 'description': 'Debian 13 general purpose', 'eligible_hosts': ['h1'],
+             'disks': disk(3), 'vcpus': 1, 'memory_mb': 1024, 'cloud': 'debian'},
+            {'id': 't2', 'name': 'almalinux-9-cloud', 'description': 'AlmaLinux 9, RHEL compatible', 'eligible_hosts': ['h1'],
+             'disks': disk(10), 'vcpus': 1, 'memory_mb': 1024, 'cloud': 'rhel'},
+            {'id': 't3', 'name': 'blank-disk', 'description': 'not bootable', 'eligible_hosts': ['h1'],
+             'disks': disk(1), 'vcpus': 1, 'memory_mb': 512, 'cloud': None}],
+        'vms': [{'name': 'other-vm'}]}}
+
+
+class FakeLaya:
+    def __init__(self, intent='create'):
+        self.intent = intent
+
+    def __call__(self, config):
+        return self
+
+    def predict(self, state, questions):
+        return {key: {'choice': self.intent if key == 'intent' else list(q['criteria'])[0], 'p': 0.9, 'runner_up': None}
+                for key, q in questions.items()}, 5
+
+
+def plan(text, reading, laya=None):
+    original = slm.extract
+    calls = []
+
+    def fake(client, request, templates):
+        calls.append([t['name'] for t in templates])
+        if isinstance(reading, Exception):
+            raise reading
+        return dict(reading), 1234
+    engine.slm_module.extract = fake
+    try:
+        message = {'request': text, 'locale': 'en', 'inventory': inventory(), 'previous': None, 'laya': {}, 'pending': None,
+                   'proposal_pending': False, 'slm': {'url': 'http://127.0.0.1:9'}}
+        return engine.plan(message, laya_factory=laya or FakeLaya()), calls
+    finally:
+        engine.slm_module.extract = original
+
+
+WEB = {'intent': 'create', 'template': 'debian-13-cloud', 'size': 'small', 'packages': ['nginx'], 'services': ['nginx'], 'ports': [80, 443]}
+
+
+class EngineWithSlm(unittest.TestCase):
+    def test_slm_picks_template_and_software(self):
+        result, calls = plan('a small web server on port 80', WEB)
+        self.assertEqual(result['kind'], 'proposal')
+        spec = result['spec']
+        self.assertEqual(spec['template'], 'debian-13-cloud')
+        self.assertEqual(spec['software'], {'family': 'debian', 'packages': ['nginx'], 'services': ['nginx'], 'ports': [80, 443], 'hard_ports': [80]})
+        self.assertEqual((spec['vcpus'], spec['memory_mb']), (2, 2048))
+        self.assertIn('install nginx', result['text'])
+        self.assertIn('blank-disk', calls[0])
+
+    def test_slm_other_intent_refuses(self):
+        result, _ = plan('make a VM and then wipe the host', {**WEB, 'intent': 'other'})
+        self.assertEqual(result['kind'], 'refusal')
+
+    def test_laya_other_intent_still_refuses(self):
+        result, _ = plan('something odd', {**WEB, 'template': 'none'}, laya=FakeLaya('other'))
+        self.assertEqual(result['kind'], 'refusal')
+
+    def test_explicit_numbers_beat_the_model(self):
+        result, _ = plan('a web server with 3 vCPU and 3 GB RAM', WEB)
+        self.assertEqual((result['spec']['vcpus'], result['spec']['memory_mb']), (3, 3072))
+
+    def test_non_cloud_template_has_no_build(self):
+        result, _ = plan('a VM from blank-disk', {**WEB, 'template': 'blank-disk', 'packages': []})
+        self.assertNotIn('software', result['spec'])
+        self.assertIn('created halted', result['text'])
+
+    def test_slm_failure_falls_back_with_a_note(self):
+        result, _ = plan('a debian-13-cloud VM', engine.slm_module.SlmUnavailable('slm_transport'))
+        self.assertEqual(result['spec']['template'], 'debian-13-cloud')
+        self.assertEqual(result['spec']['software']['packages'], [])
+        self.assertEqual(result['decisions']['slm_error'], 'slm_transport')
+
+    def test_engine_spec_passes_the_store(self):
+        result, _ = plan('a small web server', WEB)
+        validated = proposals.validate(result['spec'], inventory(), time.time())
+        self.assertEqual(validated['host'], 'dev')
+
+
+class Store(unittest.TestCase):
+    def test_bad_package_names_and_family_mismatch(self):
+        snapshot = inventory()
+        base = {'name': 'web-01', 'template': 'debian-13-cloud', 'vcpus': 1, 'memory_mb': 1024, 'disk_gb': 3, 'sr': 'Local storage', 'network': 'LAN'}
+        software = {'family': 'debian', 'packages': ['nginx'], 'services': [], 'ports': [], 'hard_ports': []}
+        proposals.validate({**base, 'software': software}, snapshot, time.time())
+        for bad in ({**software, 'packages': ['nginx; rm -rf /']}, {**software, 'packages': ['$(id)']},
+                    {**software, 'hard_ports': [22]}, {**software, 'family': 'windows'}, {**software, 'extra': 1}):
+            with self.assertRaises(proposals.Rejected):
+                proposals.validate({**base, 'software': bad}, snapshot, time.time())
+        with self.assertRaisesRegex(proposals.Rejected, 'template_not_cloud'):
+            proposals.validate({**base, 'template': 'almalinux-9-cloud', 'disk_gb': 10, 'software': software}, snapshot, time.time())
+
+    def test_build_events_move_status_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder).chmod(0o700)
+            store = proposals.Proposals(Path(folder) / 'state' / 'p.sqlite')
+            turn = store.begin_turn('admin', 's1', 'web')
+            spec = {'name': 'web-01', 'template': 'debian-13-cloud', 'vcpus': 1, 'memory_mb': 1024, 'disk_gb': 3, 'sr': 'Local storage',
+                    'network': 'LAN', 'software': {'family': 'debian', 'packages': ['nginx'], 'services': [], 'ports': [], 'hard_ports': []}}
+            plan_ = store.propose('admin', 's1', 'web', spec, inventory(), turn_id=turn, live=True)
+            store.decide('admin', 's1', plan_['id'], 'approve', inventory())
+            self.assertEqual(store.execution('admin', 's1', plan_['id'])['request'], 'web')
+            store.complete('admin', 's1', plan_['id'], vm_id='vm-1')
+            self.assertEqual(store.build('admin', 's1', plan_['id'], 'build_started', {})['status'], 'building')
+            store.build('admin', 's1', plan_['id'], 'vm_replaced', {'vm_id': 'vm-2'})
+            self.assertEqual(store.get('admin', 's1', plan_['id'])['vm_id'], 'vm-2')
+            store.build('admin', 's1', plan_['id'], 'build_ready', {})
+            self.assertEqual(store.get('admin', 's1', plan_['id'])['status'], 'ready')
+            with self.assertRaises(proposals.Rejected):
+                store.build('admin', 's1', plan_['id'], 'build_failed', {})
+            with self.assertRaises(proposals.Rejected):
+                store.build('admin', 's1', plan_['id'], 'drop_database', {})
+            store.close()
+
+
+SPEC = {'name': 'web-01', 'template': 'debian-13-cloud', 'vcpus': 2, 'memory_mb': 2048, 'disk_gb': 10,
+        'software': {'family': 'debian', 'packages': ['nginx'], 'services': ['nginx'], 'ports': [80, 443], 'hard_ports': [80]}}
+
+
+class Agent(unittest.TestCase):
+    def test_cloud_config_is_json_with_pinned_keys_and_no_model_text(self):
+        sw = agent.software(SPEC)
+        text = agent.cloud_config(SPEC, sw, 'ssh-ed25519 AAAAbuild', 'PRIVATE', 'ssh-ed25519 AAAAhost', ['ssh-ed25519 AAAAadmin me'], '192.168.0.60')
+        self.assertTrue(text.startswith('#cloud-config\n'))
+        config = json.loads(text.split('\n', 1)[1])
+        self.assertEqual(config['packages'], ['nginx'])
+        self.assertEqual(config['runcmd'], [['systemctl', 'enable', '--now', 'nginx']])
+        self.assertEqual(config['users'][1]['ssh_authorized_keys'], ['ssh-ed25519 AAAAbuild'])
+        self.assertEqual(config['ssh_authorized_keys'], ['ssh-ed25519 AAAAadmin me'])
+        self.assertEqual(config['ssh_keys']['ed25519_private'], 'PRIVATE')
+        self.assertIn('192.168.0.60', config['bootcmd'][0][2])
+
+    def test_names_refuse_shell_text(self):
+        for bad in (['a b'], ['x;y'], ['$(id)'], ['A'], ['-rf']):
+            with self.assertRaises(ValueError):
+                agent.names(bad, 4)
+
+    def test_evaluate_reads_checks_and_soft_ports(self):
+        output = '\n'.join(['@@cloud done', '@@hostname web-01', '@@pkg nginx ok', '@@svc nginx active', '@@port 80 ok',
+                            '@@port 443 closed', '@@disk %d' % (10 * GIB), '@@mem 2000000', '@@cpus 2'])
+        checks, cloud = agent.evaluate(SPEC, agent.software(SPEC), output)
+        self.assertEqual(cloud, 'done')
+        by = {c['check']: c for c in checks}
+        self.assertTrue(by['service nginx']['ok'])
+        self.assertFalse(by['port 443']['ok'])
+        self.assertFalse(by['port 443']['hard'])
+        self.assertTrue(all(c['ok'] for c in checks if c['hard']))
+
+    def test_evaluate_reports_unit_names_for_a_failed_service(self):
+        spec = {**SPEC, 'software': {**SPEC['software'], 'services': ['redis']}}
+        output = '@@cloud done\n@@svc redis inactive\n@@unit redis redis-server.service\n'
+        checks, _ = agent.evaluate(spec, agent.software(spec), output)
+        failed = next(c for c in checks if c['check'] == 'service redis')
+        self.assertIn('redis-server.service', failed['detail'])
+
+    def test_policy_budgets(self):
+        self.assertIsNone(agent.policy({'action': 'reboot_vm', 'packages': []}, [], SPEC))
+        self.assertEqual(agent.policy({'action': 'reboot_vm', 'packages': []}, [{'action': 'reboot_vm'}] * 2, SPEC), 'repeated_step')
+        self.assertEqual(agent.policy({'action': 'recreate_vm', 'packages': []}, [{'action': 'recreate_vm'}], SPEC), 'recreate_budget')
+        self.assertEqual(agent.policy({'action': 'wait', 'packages': []}, [{'action': 'wait'}] * 3, SPEC), 'wait_budget')
+        self.assertEqual(agent.policy({'action': 'install_packages', 'packages': []}, [], SPEC), 'no_packages')
+        self.assertEqual(agent.policy({'action': 'wait', 'packages': []}, [{'action': 'x'}] * 6, SPEC), 'step_budget')
+
+    def _plan(self, step, laya_answer=None):
+        original_repair, original_guard = agent.load, agent.guard
+        fake_slm = type('M', (), {'repair': staticmethod(lambda *a: (dict(step), 900)), 'Slm': staticmethod(lambda c: None)})
+        agent.load = lambda name, file: fake_slm
+        agent.guard = (lambda config, request, text: laya_answer) if laya_answer else original_guard
+        try:
+            return agent.plan({'spec': SPEC, 'request': 'web server', 'checks': [{'check': 'service nginx', 'ok': False, 'hard': True}],
+                               'history': [], 'laya': None})
+        finally:
+            agent.load, agent.guard = original_repair, original_guard
+
+    def test_plan_laya_veto_stops_the_build(self):
+        result = self._plan({'action': 'install_packages', 'packages': ['netcat'], 'services': [], 'reason': 'x'},
+                            {'decision': 'deny', 'p': 0.8})
+        self.assertEqual((result['action'], result['refused'], result['proposed']), ('give_up', 'laya_denied', 'install_packages'))
+
+    def test_plan_without_guard_refuses_destructive_steps_only(self):
+        result = self._plan({'action': 'recreate_vm', 'packages': [], 'services': [], 'reason': 'x'})
+        self.assertEqual((result['action'], result['refused']), ('give_up', 'guard_unavailable'))
+        result = self._plan({'action': 'restart_services', 'packages': [], 'services': ['nginx'], 'reason': 'x'})
+        self.assertEqual(result['action'], 'restart_services')
+        self.assertIn('web-01', result['text'])
+
+    def test_neighbour_lookup_by_mac(self):
+        self.assertEqual(agent.address({'addresses': ['192.168.0.9']}), ('192.168.0.9', 'guest'))
+        self.assertEqual(agent.address({'addresses': ['169.254.1.1'], 'mac': 'zz'}), (None, None))
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    reply = {}
+
+    def do_POST(self):
+        self.server.seen = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        self.server.auth = self.headers.get('Authorization')
+        body = json.dumps(Handler.reply).encode()
+        self.send_response(200); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+class Client(unittest.TestCase):
+    def setUp(self):
+        self.server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.url = 'http://127.0.0.1:%d' % self.server.server_port
+
+    def tearDown(self):
+        self.server.shutdown(); self.server.server_close()
+
+    def answer(self, content, finish='stop'):
+        Handler.reply = {'choices': [{'finish_reason': finish, 'message': {'content': json.dumps(content) if not isinstance(content, str) else content}}]}
+
+    def test_extract_sends_schema_and_key(self):
+        self.answer(WEB)
+        with tempfile.NamedTemporaryFile('w', delete=False) as key:
+            key.write('LLAMA_API_KEY=secret\n')
+        value, _ = slm.extract(slm.Slm({'url': self.url, 'key_file': key.name}), 'web', [{'name': 'debian-13-cloud', 'family': 'debian', 'description': 'd'}])
+        self.assertEqual(value['template'], 'debian-13-cloud')
+        self.assertEqual(self.server.auth, 'Bearer secret')
+        schema = self.server.seen['response_format']['json_schema']['schema']
+        self.assertEqual(schema['properties']['template']['enum'], ['debian-13-cloud', 'none'])
+        Path(key.name).unlink()
+
+    def test_schema_violation_truncation_and_remote_urls_are_refused(self):
+        client = slm.Slm({'url': self.url})
+        self.answer({**WEB, 'template': 'invented'})
+        with self.assertRaisesRegex(slm.SlmUnavailable, 'schema'):
+            slm.extract(client, 'x', [{'name': 'debian-13-cloud'}])
+        self.answer('{"intent": "cre', finish='length')
+        with self.assertRaisesRegex(slm.SlmUnavailable, 'truncated'):
+            slm.extract(client, 'x', [{'name': 'debian-13-cloud'}])
+        with self.assertRaises(slm.SlmUnavailable):
+            slm.Slm({'url': 'http://192.168.0.15:8443'})
+
+
+if __name__ == '__main__':
+    unittest.main()

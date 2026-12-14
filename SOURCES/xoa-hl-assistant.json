@@ -9,6 +9,11 @@
     "key_file": "/etc/xoa-hl/laya.env",
     "timeout": 30
   },
+  "slm": null,
+  "build": {
+    "admin_ssh_keys": [],
+    "appliance_address": null
+  },
   "provider": null,
   "model": null,
   "endpoint": null,

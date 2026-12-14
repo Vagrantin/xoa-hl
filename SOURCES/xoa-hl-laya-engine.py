@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Turn a plain-language VM request into a create_vm specification.
 
-Deterministic parsing first, then Laya typed decisions over options taken
-from the live inventory. Laya never writes free text into the specification:
-it can only pick a template, a size class or an intent from closed lists.
-The proposal store validates the result again; nothing here creates a VM.
+Deterministic parsing first, then a small local language model (SLM) whose
+answer is forced into a JSON schema built from the live inventory, with Laya
+as an independent intent check. Neither model writes free text into the
+specification: they pick a template, a size class, an intent and package
+names from closed lists or strict patterns. Without the SLM, Laya alone
+answers as before. The proposal store validates the result again; nothing
+here creates a VM.
 """
+import importlib.util
 import ipaddress
 import json
 import math
@@ -13,7 +17,12 @@ import re
 import sys
 import time
 import unicodedata
+from pathlib import Path
 from urllib import error, parse, request as urlrequest
+
+_spec = importlib.util.spec_from_file_location('xoa_hl_slm', Path(__file__).resolve().parent / 'xoa-hl-slm.py')
+slm_module = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(slm_module)
 
 MAX_INPUT = 8 * 1024 * 1024 + 65536
 MAX_RESPONSE = 256 * 1024
@@ -97,6 +106,12 @@ TEXT = {
         'name_generated': 'name {value} (generated, tell me if you want another)',
         'laya_down': 'The local decision model did not answer, so only explicit details were used.',
         'halted': 'Reply "ok" or press Build to create it. It will be created halted.',
+        'template_slm': 'template {value}, chosen for your request by the local model',
+        'software': 'install {packages}',
+        'software_checks': 'then check {checks}',
+        'build_note': 'After you confirm, I create it, start it, install it and test it until it works, or stop and tell you why.',
+        'halted_build': 'Reply "ok" or press Build to start.',
+        'slm_down': 'The local language model did not answer, so I used explicit details and the decision model only.',
     },
     'fr': {
         'refusal': "Je peux seulement préparer de nouvelles machines virtuelles. Je ne peux pas modifier, démarrer, arrêter ou supprimer une VM existante.",
@@ -131,6 +146,12 @@ TEXT = {
         'name_generated': 'nom {value} (généré, dites-moi si vous en voulez un autre)',
         'laya_down': "Le modèle de décision local n'a pas répondu : seuls les détails explicites ont été utilisés.",
         'halted': 'Répondez « ok » ou cliquez sur Créer pour la créer. Elle sera créée arrêtée.',
+        'template_slm': 'modèle {value}, choisi pour votre demande par le modèle local',
+        'software': 'installer {packages}',
+        'software_checks': 'puis vérifier {checks}',
+        'build_note': "Après votre accord, je la crée, la démarre, l'installe et la teste jusqu'à ce qu'elle fonctionne, ou je m'arrête et vous explique pourquoi.",
+        'halted_build': 'Répondez « ok » ou cliquez sur Créer pour lancer.',
+        'slm_down': "Le modèle de langage local n'a pas répondu : j'ai utilisé les détails explicites et le modèle de décision seulement.",
     },
     'ja': {
         'refusal': '新しい仮想マシンの準備のみ行えます。既存の VM の変更、起動、停止、削除はできません。',
@@ -165,6 +186,12 @@ TEXT = {
         'name_generated': '名前 {value}（自動生成。変更する場合はお知らせください）',
         'laya_down': 'ローカルの判定モデルが応答しなかったため、明示された内容のみを使用しました。',
         'halted': '作成するには「はい」と返信するか「作成」を押してください。VM は停止状態で作成されます。',
+        'template_slm': 'テンプレート {value}（ローカルモデルがご要望から選択）',
+        'software': '{packages} をインストール',
+        'software_checks': 'その後 {checks} を確認',
+        'build_note': '確認後、作成・起動・インストールを行い、動作するまでテストします。直せない場合は停止して理由をお伝えします。',
+        'halted_build': '開始するには「はい」と返信するか「作成」を押してください。',
+        'slm_down': 'ローカル言語モデルが応答しなかったため、明示された内容と判定モデルのみを使用しました。',
     },
 }
 SIZE_LABEL = {'en': {k: k for k in SIZES}, 'fr': {'tiny': 'minuscule', 'small': 'petite', 'medium': 'standard', 'large': 'grande'},
@@ -287,6 +314,23 @@ def keyword_template(text, templates):
 def usable_templates(data):
     """v1 creates from templates holding exactly one known disk and at least one host."""
     return [t for t in data['templates'] if isinstance(t.get('disks'), list) and len(t['disks']) == 1 and t['eligible_hosts']]
+
+
+def explicit_ports(raw, ports):
+    """Ports the administrator wrote; only these fail a build when they do not listen."""
+    return [port for port in ports if re.search(r'(?<!\d)%d(?!\d)' % port, raw)]
+
+
+def understand(message, raw, templates):
+    """SLM reading of the request, or None when the SLM is not configured or fails."""
+    config = message.get('slm')
+    if not config:
+        return None, None
+    try:
+        listed = [{'name': t['name'], 'family': t.get('cloud'), 'description': t.get('description')} for t in templates]
+        return slm_module.extract(slm_module.Slm(config), raw, listed)
+    except (slm_module.SlmUnavailable, OSError, ValueError, KeyError) as exc:
+        return {'error': str(exc) if isinstance(exc, slm_module.SlmUnavailable) else 'slm_unavailable'}, None
 
 
 def shortlist(text, templates, limit=10):
@@ -459,11 +503,22 @@ def plan(message, laya_factory=Laya):
         any(bare.startswith(prefix) for prefix in CORRECTION_START)
         or (overrides and not any(has_word(text, word) for word in CREATE_WORDS)))
     candidates = shortlist(text, templates)
-    need_template = not correction and not named_template and not matched_template and len(templates) > 1
-    need_size = not correction and not {'vcpus', 'memory_mb', 'size_word'} & set(facts)
-    # An answer to our own template question already has a create intent.
-    questions = questions_for(candidates, need_template, need_size, not correction and not pending)
     answers, decisions = {}, {}
+    reading = None
+    if not correction:
+        reading, slm_ms = understand(message, raw[:2000], candidates)
+        if reading and 'error' in reading:
+            decisions['slm_error'] = reading['error']; notes.append(words['slm_down']); reading = None
+        elif reading:
+            decisions['slm'], decisions['slm_ms'] = reading, slm_ms
+            # Any guard saying "not a creation" refuses: the SLM here, Laya and the verb rule elsewhere.
+            if reading['intent'] == 'other' and not pending:
+                return {'kind': 'refusal', 'text': words['refusal'], 'decisions': decisions}
+    slm_template = reading['template'] if reading and reading['template'] in by_name else None
+    need_template = not correction and not named_template and not slm_template and not matched_template and len(templates) > 1
+    need_size = not correction and not reading and not {'vcpus', 'memory_mb', 'size_word'} & set(facts)
+    # An answer to our own template question already has a create intent; Laya checks intent even when the SLM answered.
+    questions = questions_for(candidates, need_template, need_size, not correction and not pending)
     if questions:
         try:
             answers, decisions['laya_ms'] = laya_factory(message.get('laya')).predict({'request': raw[:2000]}, questions)
@@ -480,6 +535,8 @@ def plan(message, laya_factory=Laya):
         template = by_name[previous['template']]; lines.append(words['template_kept'].format(value=template['name']))
     elif named_template:
         template = by_name[named_template]; lines.append(words['template_explicit'].format(value=template['name']))
+    elif slm_template:
+        template = by_name[slm_template]; lines.append(words['template_slm'].format(value=template['name']))
     elif len(templates) == 1:
         template = templates[0]; lines.append(words['template_only'].format(value=template['name']))
     elif matched_template:
@@ -501,6 +558,8 @@ def plan(message, laya_factory=Laya):
     # Size: explicit numbers, then size words, then Laya, then template defaults.
     base = previous if correction else {'vcpus': template.get('vcpus') or 1, 'memory_mb': template.get('memory_mb') or 1024}
     size = facts.get('size_word')
+    if size is None and reading and reading['size'] in SIZES:
+        size = reading['size']
     if size is None and 'size' in answers and answers['size']['p'] >= 0.6:
         size = answers['size']['choice']
     vcpus, memory = base['vcpus'], base['memory_mb']
@@ -571,10 +630,26 @@ def plan(message, laya_factory=Laya):
         name = unique_name(template['name'], taken); lines.append(words['name_generated'].format(value=name))
     spec = {'name': name, 'template': template['name'], 'vcpus': vcpus, 'memory_mb': memory, 'disk_gb': disk_gb,
             'sr': sr or '', 'network': network or '', 'tags': [TAG]}
+    # Cloud-init templates are built, installed and tested; others are created halted as in v1.
+    software = None
+    if template.get('cloud'):
+        if correction and isinstance(previous.get('software'), dict):
+            software = previous['software']
+        else:
+            found = reading or {'packages': [], 'services': [], 'ports': []}
+            software = {'family': template['cloud'], 'packages': found['packages'], 'services': found['services'],
+                        'ports': found['ports'], 'hard_ports': explicit_ports(raw, found['ports'])}
+        spec['software'] = software
+        if software['packages']:
+            lines.append(words['software'].format(packages=', '.join(software['packages'])))
+        checks = ['service ' + s for s in software['services']] + ['port %d' % p for p in software['ports']]
+        if checks:
+            lines.append(words['software_checks'].format(checks=', '.join(checks)))
     body = '\n'.join(['- ' + item for item in lines])
     head = words['correction' if correction else 'intro']
+    tail = [words['build_note'], words['halted_build']] if software is not None else [words['halted']]
     return {'kind': 'proposal', 'spec': spec, 'correction': correction, 'decisions': decisions,
-            'text': '\n'.join(notes + [head, body, words['halted']])}
+            'text': '\n'.join(notes + [head, body] + tail)}
 
 
 def main():

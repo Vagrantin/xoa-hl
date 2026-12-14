@@ -16,6 +16,10 @@ on:
       - 'SOURCES/xoa-hl-vm-create-params.mjs'
       - 'SOURCES/xoa-hl-proposal-command.py'
       - 'SOURCES/xoa-hl-laya-*'
+      - 'SOURCES/xoa-hl-slm*'
+      - 'SOURCES/xoa-hl-build-*'
+      - 'SOURCES/slm/**'
+      - 'scripts/build-llama-server.sh'
       - 'SOURCES/laya/**'
       - 'SOURCES/xo-server-assistant.toml'
       - 'patches/310-xoa-hl-assistant-page.patch'
@@ -35,7 +39,8 @@ permissions:
 jobs:
   rpm:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Includes the pinned llama-server build (about 15 minutes).
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -51,6 +56,8 @@ jobs:
           node --test tests/test-assistant-vm-create-params.mjs
           python3 tests/test-assistant-proposal-command.py
           python3 tests/test-assistant-laya-engine.py
+          python3 tests/test-assistant-slm-build.py
+          node tests/test-assistant-build-job.mjs
           ASSISTANT_REQUIRE_SOCKET_TEST=1 python3 tests/test-assistant-create-mcp.py
           node --test tests/test-assistant-read.mjs
       - name: Test localized approval component
@@ -69,8 +76,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/xoa-goose"
           tar --no-same-owner -xjf out/goose/goose-x86_64-unknown-linux-musl.tar.bz2 -C "$RUNNER_TEMP/xoa-goose"
           GOOSE_BIN="$RUNNER_TEMP/xoa-goose/goose" MCP_PACKAGE="$RUNNER_TEMP/xoa-read-mcp/node_modules/@xen-orchestra/mcp" python3 tests/smoke-assistant-read.py
+      - name: Build the pinned llama-server in AlmaLinux 9
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro" -v "$GITHUB_WORKSPACE/out:/out" almalinux:9 bash /repo/scripts/build-llama-server.sh
       - name: Build and inspect the optional package in AlmaLinux 9
         run: |
+          cp out/llama/xoa-hl-llama-server-*.tar.xz out/goose/xoa-hl-llama-server.tar.xz
           docker run --rm -v "$GITHUB_WORKSPACE:/repo:ro" -v "$GITHUB_WORKSPACE/out/goose:/out" almalinux:9 bash -euc '
             dnf -qy install rpm-build tar bzip2 binutils python3
             mkdir -p /root/rpmbuild/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
@@ -85,6 +95,10 @@ jobs:
             cp /repo/SOURCES/laya/requirements.lock /root/rpmbuild/SOURCES/laya-requirements.lock
             cp /repo/SOURCES/laya/checkpoint.sha256 /root/rpmbuild/SOURCES/laya-checkpoint.sha256
             cp /repo/SOURCES/xo-server-assistant.toml /root/rpmbuild/SOURCES/
+            cp /repo/SOURCES/xoa-hl-slm.py /repo/SOURCES/xoa-hl-build-agent.py /repo/SOURCES/xoa-hl-build-job.mjs /root/rpmbuild/SOURCES/
+            cp /repo/SOURCES/xoa-hl-slm-setup.sh /repo/SOURCES/xoa-hl-slm.service /root/rpmbuild/SOURCES/
+            cp /repo/SOURCES/slm/model.json /root/rpmbuild/SOURCES/slm-model.json
+            cp /out/xoa-hl-llama-server.tar.xz /root/rpmbuild/SOURCES/
             cp /repo/SOURCES/assistant-ui/app.mjs /root/rpmbuild/SOURCES/assistant-app.mjs
             cp /repo/SOURCES/assistant-ui/main.mjs /root/rpmbuild/SOURCES/assistant-main.mjs
             cp /repo/SOURCES/assistant-ui/index.html /root/rpmbuild/SOURCES/assistant-index.html

@@ -1,17 +1,22 @@
 import { messages, language } from './locales.mjs'
 
 const FIELDS = ['name', 'template', 'vcpus', 'memory_mb', 'disk_gb', 'host', 'sr', 'network', 'tags']
-const STATUSES = new Set(['pending', 'approved_dry_run', 'rejected', 'expired', 'invalidated', 'superseded', 'executing', 'created', 'failed'])
-const LIVE_ONLY = new Set(['executing', 'created', 'failed'])
+const STATUSES = new Set(['pending', 'approved_dry_run', 'rejected', 'expired', 'invalidated', 'superseded', 'executing', 'created', 'failed',
+  'building', 'ready', 'build_failed'])
+const LIVE_ONLY = new Set(['executing', 'created', 'failed', 'building', 'ready', 'build_failed'])
+const MADE = new Set(['created', 'building', 'ready', 'build_failed'])
+const BUILD = new Set(['creating', 'booting', 'installing', 'testing', 'repairing', 'ready', 'failed', 'stopped'])
+const validBuild = value => value === undefined || (value !== null && typeof value === 'object' && BUILD.has(value.status) &&
+  Array.isArray(value.steps) && value.steps.length <= 64 && typeof value.terminal === 'boolean')
 function validProposal(value) {
   if (!value || !['propose_only', 'live'].includes(value.mode) || typeof value.id !== 'string' || value.id.length < 16 ||
       !/^[a-f0-9]{64}$/.test(value.digest) || !Number.isFinite(value.expires_at) || !STATUSES.has(value.status) || !value.spec) return false
   // Only a live plan can report creation, and only a created plan may claim a VM.
   const live = value.mode === 'live'
-  if (value.live_execution_available !== live || value.created !== (value.status === 'created') ||
+  if (value.live_execution_available !== live || value.created !== MADE.has(value.status) || !validBuild(value.build) ||
       (!live && LIVE_ONLY.has(value.status)) || (live && value.status === 'approved_dry_run')) return false
-  if (value.vm_id !== undefined && (value.status !== 'created' || typeof value.vm_id !== 'string')) return false
-  if (Object.keys(value.spec).some(key => !FIELDS.includes(key))) return false
+  if (value.vm_id !== undefined && (!MADE.has(value.status) || typeof value.vm_id !== 'string')) return false
+  if (Object.keys(value.spec).some(key => !FIELDS.includes(key) && key !== 'software')) return false
   for (const key of FIELDS.filter(k => k !== 'tags')) {
     if (!Object.hasOwn(value.spec, key)) return false
     if (['vcpus', 'memory_mb', 'disk_gb'].includes(key)) {
@@ -23,7 +28,9 @@ function validProposal(value) {
 
 // Transport-independent component. The host supplies an authenticated bridge;
 // no network request, model execution or VM operation exists in this module.
-export function createAssistantPanel({ document, locale = 'en', enabled = false, onDecision, clock = Date.now, autoRefresh = true } = {}) {
+// onPoll(id): optional; re-reads a plan while its build runs, so progress shows without a new message.
+export function createAssistantPanel({ document, locale = 'en', enabled = false, onDecision, onPoll = null, pollMs = 5000,
+  clock = Date.now, autoRefresh = true } = {}) {
   if (enabled !== true) return { element: null, destroy() {} }
   if (!document || typeof onDecision !== 'function') throw new Error('A document and authenticated decision handler are required')
   const lang = language(locale), text = messages[lang]
@@ -50,8 +57,39 @@ export function createAssistantPanel({ document, locale = 'en', enabled = false,
   const reject = node('button', 'xoa-assistant__reject', text.reject)
   approve.type = reject.type = 'button'
   approve.disabled = reject.disabled = true
-  actions.append(approve, reject); card.append(fields, status, actions); element.append(header, log, card)
-  let proposal = null, busy = false, decisionEnabled = true, generation = 0, destroyed = false, response = null
+  const progress = node('ol', 'xoa-assistant__build'); progress.hidden = true
+  actions.append(approve, reject); card.append(fields, status, progress, actions); element.append(header, log, card)
+  let proposal = null, busy = false, decisionEnabled = true, generation = 0, destroyed = false, response = null, poll = null
+  const fill = (template, values) => template.replace(/\{(\w+)\}/g, (_, key) => String(values[key] ?? ''))
+  // Build progress as plain text nodes; nothing from the server is parsed as HTML.
+  const renderBuild = build => {
+    progress.replaceChildren(); progress.hidden = !build
+    if (!build) return
+    progress.append(node('li', 'xoa-assistant__build-state', text.build[build.status] ?? build.status))
+    for (const step of build.steps) {
+      let line = fill(text.buildStep[step.kind] ?? step.kind, { action: step.action ?? '' })
+      if (step.refused) line += ' (' + fill(text.buildRefused, { reason: step.refused }) + ')'
+      if (step.reason) line += ' ' + fill(text.buildReason, { reason: step.reason })
+      progress.append(node('li', '', line))
+    }
+    if (build.ip) progress.append(node('li', '', fill(text.buildIp, { ip: build.ip })))
+    if (build.terminal && build.admin_access === false) progress.append(node('li', '', text.buildNoKey))
+    if (build.reason) progress.append(node('li', '', fill(text.buildReason, { reason: build.reason })))
+  }
+  const schedulePoll = () => {
+    if (poll !== null || destroyed || !onPoll || !proposal?.build || proposal.build.terminal) return
+    const version = generation, id = proposal.id
+    poll = setTimeout(async () => {
+      poll = null
+      try {
+        const updated = await onPoll(id)
+        if (destroyed || generation !== version || proposal?.id !== id || !validProposal(updated) || updated.id !== id) return
+        proposal = JSON.parse(JSON.stringify(updated)); refresh(); renderBuild(proposal.build)
+      } catch {}
+      schedulePoll()
+    }, pollMs)
+    poll.unref?.()
+  }
   const refresh = () => {
     if (destroyed || !proposal) return
     if (proposal.status === 'pending' && clock() >= proposal.expires_at * 1000) proposal.status = 'expired'
@@ -62,7 +100,8 @@ export function createAssistantPanel({ document, locale = 'en', enabled = false,
   }
   const clearProposal = () => {
     generation++; proposal = null; busy = false
-    card.hidden = true; approve.disabled = reject.disabled = true
+    if (poll !== null) { clearTimeout(poll); poll = null }
+    card.hidden = true; approve.disabled = reject.disabled = true; renderBuild(null)
   }
   const showProposal = value => {
     clearProposal()
@@ -72,14 +111,15 @@ export function createAssistantPanel({ document, locale = 'en', enabled = false,
     }
     proposal = JSON.parse(JSON.stringify(value))
     card.hidden = false; fields.replaceChildren()
-    notice.textContent = proposal.mode === 'live' ? text.liveNotice : text.proposeOnly
+    notice.textContent = proposal.mode !== 'live' ? text.proposeOnly : proposal.spec.software ? text.buildNotice : text.liveNotice
     for (const key of FIELDS) {
       if (key === 'tags' && !proposal.spec.tags?.length) continue
       fields.append(node('dt', '', text[key]), node('dd', '', key === 'tags' ? proposal.spec.tags.join(', ') : String(proposal.spec[key])))
     }
+    if (proposal.spec.software?.packages?.length) fields.append(node('dt', '', text.software), node('dd', '', proposal.spec.software.packages.join(', ')))
     // A chat confirmation returns an already-built plan.
     if (proposal.vm_id) fields.append(node('dt', '', text.vm_id), node('dd', '', proposal.vm_id))
-    refresh(); return true
+    renderBuild(proposal.build); refresh(); schedulePoll(); return true
   }
   const decide = async decision => {
     refresh()
@@ -95,6 +135,7 @@ export function createAssistantPanel({ document, locale = 'en', enabled = false,
           FIELDS.some(key => JSON.stringify(updated.spec[key]) !== JSON.stringify(proposal.spec[key])) || updated.status === 'pending') throw new Error('Invalid decision response')
       proposal = JSON.parse(JSON.stringify(updated)); busy = false; refresh()
       if (proposal.vm_id) fields.append(node('dt', '', text.vm_id), node('dd', '', proposal.vm_id))
+      renderBuild(proposal.build); schedulePoll()
     } catch {
       if (destroyed || generation !== version || proposal?.id !== current) return
       busy = false; refresh()
@@ -120,6 +161,7 @@ export function createAssistantPanel({ document, locale = 'en', enabled = false,
     destroy() {
       destroyed = true; generation++
       if (timer !== null) clearInterval(timer)
+      if (poll !== null) clearTimeout(poll)
       element.remove()
     },
   }

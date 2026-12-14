@@ -42,6 +42,14 @@ Source26:       laya-requirements.lock
 Source27:       laya-checkpoint.sha256
 Source28:       xo-server-assistant.toml
 Source29:       xoa-hl-laya-serve.py
+Source30:       xoa-hl-slm.py
+Source31:       xoa-hl-build-agent.py
+Source32:       xoa-hl-build-job.mjs
+Source33:       xoa-hl-slm-setup.sh
+Source34:       xoa-hl-slm.service
+Source35:       slm-model.json
+# Built by CI from the pin in SOURCES/slm/llama-cpp.json (scripts/build-llama-server.sh).
+Source36:       xoa-hl-llama-server.tar.xz
 
 %description
 Pinned upstream goose CLI for experimental local XOA-HL assistant work.
@@ -53,12 +61,17 @@ Summary:        Optional VM assistant for XOA-HL, disabled by default
 License:        AGPLv3
 Requires:       python3
 Requires:       (nodejs >= 2:24 with nodejs < 2:25)
+Requires:       openssh-clients
+Requires:       libgomp
 
 %description -n xoa-hl-assistant
-Plain-language VM proposals for XOA-HL administrators, decided by a local Laya
-model and created only after human approval. Installs the assistant page, the
-XO bridge, the Laya setup command and a disabled loopback service. No model is
-downloaded and nothing is enabled until an administrator runs the setup.
+Plain-language VM requests for XOA-HL administrators. A local small language
+model (llama.cpp, CPU only) reads the request, Laya checks every step, and
+after human approval the assistant creates the VM, installs it with cloud-init
+and tests it until it works. Installs the assistant page, the XO bridge, the
+llama-server runtime and the Laya and model setup commands with disabled
+loopback services. No model is downloaded and nothing is enabled until an
+administrator runs the setups.
 
 %prep
 %setup -q -c -T
@@ -101,6 +114,14 @@ install -D -m 644 %{SOURCE25} %{buildroot}/usr/share/xoa-hl/laya/xoa-hl-laya.ser
 install -D -m 644 %{SOURCE26} %{buildroot}/usr/share/xoa-hl/laya/requirements.lock
 install -D -m 644 %{SOURCE27} %{buildroot}/usr/share/xoa-hl/laya/checkpoint.sha256
 install -D -m 644 %{SOURCE28} %{buildroot}/etc/xo-server/config.z-xoa-hl-assistant.toml
+install -D -m 644 %{SOURCE30} %{buildroot}/usr/libexec/xoa-hl/assistant/xoa-hl-slm.py
+install -D -m 644 %{SOURCE31} %{buildroot}/usr/libexec/xoa-hl/assistant/xoa-hl-build-agent.py
+install -D -m 644 %{SOURCE32} %{buildroot}/usr/libexec/xoa-hl/assistant/xoa-hl-build-job.mjs
+install -D -m 755 %{SOURCE33} %{buildroot}/usr/libexec/xoa-hl/assistant/xoa-hl-slm-setup
+install -D -m 644 %{SOURCE34} %{buildroot}/usr/share/xoa-hl/slm/xoa-hl-slm.service
+install -D -m 644 %{SOURCE35} %{buildroot}/usr/share/xoa-hl/slm/model.json
+mkdir -p %{buildroot}/usr/libexec/xoa-hl/assistant
+tar -C %{buildroot}/usr/libexec/xoa-hl/assistant -xJf %{SOURCE36} llama
 
 %files
 %license LICENSE
@@ -112,5 +133,6 @@ install -D -m 644 %{SOURCE28} %{buildroot}/etc/xo-server/config.z-xoa-hl-assista
 /usr/libexec/xoa-hl/assistant
 /usr/share/xoa-hl/assistant-ui
 /usr/share/xoa-hl/laya
+/usr/share/xoa-hl/slm
 %config(noreplace) /etc/xoa-hl/assistant.json
 %config(noreplace) /etc/xo-server/config.z-xoa-hl-assistant.toml

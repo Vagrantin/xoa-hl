@@ -21,8 +21,11 @@ const present = ref => typeof ref === 'string' && ref !== 'OpaqueRef:NULL'
 function hints(item) {
   const cpus = Number(item.VCPUs_at_startup), memory = Number(item.memory_static_max)
   const description = typeof item.name_description === 'string' ? item.name_description.slice(0, 512) : ''
+  // A template tagged xoa-hl-cloud=<family> boots with cloud-init: the assistant builds and tests it.
+  const families = (Array.isArray(item.tags) ? item.tags : []).map(tag => /^xoa-hl-cloud=(debian|rhel|alpine)$/.exec(tag)?.[1]).filter(Boolean)
   return { description, vcpus: Number.isSafeInteger(cpus) && cpus > 0 ? cpus : null,
-    memory_mb: Number.isSafeInteger(memory) && memory > 0 ? Math.floor(memory / MIB) : null }
+    memory_mb: Number.isSafeInteger(memory) && memory > 0 ? Math.floor(memory / MIB) : null,
+    cloud: families.length === 1 ? families[0] : null }
 }
 
 // Public for deterministic tests. Input is private adapter data, never an API

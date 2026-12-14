@@ -55,6 +55,7 @@ export function xoBridge(xo, lang) {
     },
     cancel: () => xo.call('xoaAssistant.cancel'),
     decide: ({ id, decision }) => xo.call('xoaAssistant.decideProposal', { id, decision }),
+    get: id => xo.call('xoaAssistant.getProposal', { id }),
   }
 }
 

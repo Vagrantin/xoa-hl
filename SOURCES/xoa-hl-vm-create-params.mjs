@@ -1,7 +1,7 @@
 // Translate an approved create_vm proposal into XO 5.113.2 vm.create params.
 // Pure function: no XO call, no I/O. Mapping rationale: docs/assistant-vm-create-mapping.md.
 const MIB = 1024 ** 2, GIB = 1024 ** 3
-const SPEC_FIELDS = new Set(['name', 'template', 'vcpus', 'memory_mb', 'disk_gb', 'sr', 'network', 'host', 'tags'])
+const SPEC_FIELDS = new Set(['name', 'template', 'vcpus', 'memory_mb', 'disk_gb', 'sr', 'network', 'host', 'tags', 'software'])
 const BINDINGS = ['host', 'template', 'sr', 'network']
 
 export class VmCreateRejected extends Error {
@@ -12,7 +12,8 @@ const id = value => typeof value === 'string' && value.length > 0 && value.lengt
 const positive = (value, max) => Number.isSafeInteger(value) && value >= 1 && value <= max ? value : reject('invalid_spec')
 
 // templateDisks: Disk VBDs of the template, read live: { userdevice, size_bytes, sr_id }.
-export function buildVmCreateParams({ proposalId, spec, bindings, templateDisks }) {
+// cloudConfig: user-data from the build agent; the VM then boots at once so it can be installed and tested.
+export function buildVmCreateParams({ proposalId, spec, bindings, templateDisks, cloudConfig = null, jobTag = null }) {
   if (spec === null || typeof spec !== 'object' || Object.keys(spec).some(key => !SPEC_FIELDS.has(key))) reject('invalid_spec')
   if (bindings === null || typeof bindings !== 'object' || Object.keys(bindings).length !== BINDINGS.length) reject('invalid_binding')
   for (const key of BINDINGS) id(bindings[key])
@@ -21,7 +22,9 @@ export function buildVmCreateParams({ proposalId, spec, bindings, templateDisks 
   const vcpus = positive(spec.vcpus, 64)
   const memoryBytes = positive(spec.memory_mb, 262144) * MIB
   const diskBytes = positive(spec.disk_gb, 4096) * GIB
-  const tags = spec.tags ?? []
+  const tags = [...(spec.tags ?? []), ...(jobTag === null ? [] : [jobTag])]
+  if (cloudConfig !== null && (typeof cloudConfig !== 'string' || !cloudConfig.startsWith('#cloud-config\n') || cloudConfig.length > 65536 || !spec.software)) reject('invalid_spec')
+  if (jobTag !== null && (typeof jobTag !== 'string' || !/^xoa-hl-job=[a-f0-9]{32}$/.test(jobTag))) reject('invalid_spec')
   if (!Array.isArray(tags) || tags.length > 32 || new Set(tags).size !== tags.length ||
       tags.some(tag => typeof tag !== 'string' || tag.length < 1 || tag.length > 128)) reject('invalid_spec')
 
@@ -51,8 +54,9 @@ export function buildVmCreateParams({ proposalId, spec, bindings, templateDisks 
     // Size only when growing: XO resizes on any given size. Same SR makes moveVdi a no-op.
     existingDisks: { [disk.userdevice]: { $SR: bindings.sr, ...(diskBytes > disk.size_bytes ? { size: diskBytes } : {}) } },
     tags: [...tags],
-    bootAfterCreate: false,
+    bootAfterCreate: cloudConfig !== null,
     createVtpm: false,
+    ...(cloudConfig === null ? {} : { cloudConfig, destroyCloudConfigVdiAfterBoot: false }),
   }
   return {
     method: 'vm.create',

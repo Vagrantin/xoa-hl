@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process'
 import { readFile, rename, writeFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
+import { networkInterfaces } from 'node:os'
+import { createBuildJob } from './xoa-hl-build-job.mjs'
 import { readInventory } from './xoa-hl-xo-inventory.mjs'
 import { buildVmCreateParams, VmCreateRejected } from './xoa-hl-vm-create-params.mjs'
 
@@ -8,6 +10,8 @@ const DATABASE = '/var/lib/xoa-hl/assistant/proposals.sqlite'
 const CONFIG = '/etc/xoa-hl/assistant.json'
 const COMMAND = '/usr/libexec/xoa-hl/assistant/xoa-hl-proposal-command.py'
 const ENGINE = '/usr/libexec/xoa-hl/assistant/xoa-hl-laya-engine.py'
+const BUILD_AGENT = '/usr/libexec/xoa-hl/assistant/xoa-hl-build-agent.py'
+const AGENT_TIMEOUTS = { prepare: 30000, probe: 150000, plan: 240000, apply: 960000, finish: 90000 }
 const LOCALES = new Set(['en', 'fr', 'ja'])
 const unavailable = () => { throw new Error('assistant_unavailable') }
 const identity = value => typeof value === 'string' && value.length > 0 && value.length <= 256
@@ -42,8 +46,22 @@ export async function saveEnabled(value) {
 // fresh inventory. No shell, bearer token or browser-supplied state path.
 export function proposalCommand(message) { return runPython(COMMAND, message, 10000, 131072) }
 
-// Engine: stdlib Python that may reach only the loopback Laya service. Abortable by Stop.
-export function engineCommand(message, signal) { return runPython(ENGINE, message, 60000, 262144, signal) }
+// Engine: stdlib Python that may reach only the loopback Laya and SLM services. Abortable by Stop.
+// The SLM answers in about 10 s on an AVX-only CPU, so the turn allows two minutes.
+export function engineCommand(message, signal) { return runPython(ENGINE, message, 120000, 262144, signal) }
+
+// Build agent: SSH checks on the job's VM and guarded repair choices. Fixed script, one op per process.
+export function buildAgentCommand(message) { return runPython(BUILD_AGENT, message, AGENT_TIMEOUTS[message.op] ?? 30000, 262144) }
+
+// The address the new VM greets so the appliance learns its IP; admins can pin it in the config.
+export function applianceAddress(config) {
+  const pinned = config?.build?.appliance_address
+  if (typeof pinned === 'string' && /^\d{1,3}(\.\d{1,3}){3}$/.test(pinned)) return pinned
+  for (const items of Object.values(networkInterfaces())) {
+    for (const item of items ?? []) if (item.family === 'IPv4' && !item.internal) return item.address
+  }
+  return null
+}
 
 function runPython(script, message, timeout, limit, signal) {
   const input = JSON.stringify(message)
@@ -79,9 +97,14 @@ function runPython(script, message, timeout, limit, signal) {
 // private supervisor methods; the API patch only exposes status/get/decide/cancel.
 const defaultCreateVm = (xo, connection, params) => xo.callApiMethod(connection, 'vm.create', params)
 
+const defaultCallXo = (xo, connection, method, params) => xo.callApiMethod(connection, method, params)
+
 export function createBridge({ isEnabled = enabled, readConfig = loadConfig, command = proposalCommand, inventory = readInventory,
-  engine = engineCommand, createVm = defaultCreateVm, maxSessions = 64 } = {}) {
+  engine = engineCommand, createVm = defaultCreateVm, callXo = defaultCallXo, buildAgent = buildAgentCommand,
+  buildJob = createBuildJob, address = applianceAddress, maxSessions = 64 } = {}) {
   const sessions = new WeakMap()
+  // Build jobs outlive a chat turn; keyed by proposal ID, read back only after the store's ownership check.
+  const jobs = new Map()
   const gates = new WeakMap()
   const observed = new WeakSet(), disconnected = new WeakSet()
   let count = 0, collecting = 0
@@ -119,10 +142,30 @@ export function createBridge({ isEnabled = enabled, readConfig = loadConfig, com
       try { return await inventory(xo) } finally { collecting-- }
     }
     // Runs XO's own vm.create on the approver's connection, so XO permission checks and logs apply.
+    // Cloud-init plan: create and boot through the build job, then let it install, test and repair in the background.
+    const executeBuild = async (id, execution, template, snapshot) => {
+      const config = await readConfig() ?? {}
+      const hosts = snapshot?.data?.hosts ?? []
+      const largest = Math.max(1024, ...hosts.map(host => host.memory_total_mb ?? 0))
+      const job = buildJob({ proposalId: id, request: execution.request ?? '', spec: execution.spec, bindings: execution.resource_ids,
+        templateDisks: template?.disks, xo, auth, config, applianceAddress: address(config),
+        memoryCapMb: Math.min(8192, Math.floor(largest / 2)),
+        callApi: (method, params) => method === 'vm.create' ? createVm(xo, connection, params) : callXo(xo, connection, method, params),
+        agent: buildAgent, record: (event, detail) => call('build', { id, event, detail }) })
+      let vmId = null, reason = null
+      try { await auth(); vmId = await job.create() } catch (error) { reason = error?.reason ?? 'xo_create_failed' }
+      const result = await call('complete', { id, vm_id: vmId, error: vmId === null ? reason : null })
+      if (vmId === null) return result
+      jobs.set(id, job)
+      await call('build', { id, event: 'build_started', detail: { job_id: job.id, vm_id: vmId } }).catch(() => {})
+      void job.run()
+      return { ...result, status: 'building', build: job.view() }
+    }
     const execute = async (id, execution, snapshot) => {
       let vmId = null, reason = null
       try {
         const template = snapshot?.data?.templates?.find(item => item.id === execution?.resource_ids?.template)
+        if (execution?.spec?.software) return await executeBuild(id, execution, template, snapshot)
         const { params } = buildVmCreateParams({ proposalId: id, spec: execution.spec, bindings: execution.resource_ids, templateDisks: template?.disks })
         await auth()
         const created = await createVm(xo, connection, params)
@@ -186,7 +229,8 @@ export function createBridge({ isEnabled = enabled, readConfig = loadConfig, com
         if (!identity(id)) unavailable()
         const result = await call('get', { id })
         await auth()
-        return result
+        const job = jobs.get(id)
+        return job ? { ...result, build: job.view() } : result
       }) },
       decide(id, decision) { return serial(() => decideNow(id, decision)) },
       // One chat turn: fresh inventory and engine decision. A confirmation builds the waiting plan;
@@ -204,7 +248,7 @@ export function createBridge({ isEnabled = enabled, readConfig = loadConfig, com
             const snapshot = await collect()
             await auth()
             const decided = await engine({ request, locale: LOCALES.has(locale) ? locale : 'en', inventory: snapshot,
-              previous, proposal_pending: waiting !== null, pending: question, laya: config.laya ?? null }, controller.signal)
+              previous, proposal_pending: waiting !== null, pending: question, laya: config.laya ?? null, slm: config.slm ?? null }, controller.signal)
             if (controller.signal.aborted) unavailable()
             const reply = { kind: decided.kind, text: typeof decided.text === 'string' ? decided.text : '', proposal: null, rejected: null }
             if (decided.kind === 'confirm' && waiting !== null) {
