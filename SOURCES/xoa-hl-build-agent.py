@@ -25,6 +25,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 JOBS = Path('/var/lib/xoa-hl/assistant/jobs')
 BUILD_USER = 'xoa-hl-build'
+UNITS_BASE = '/var/lib/xoa-hl-units.base'
 JOB_ID = re.compile(r'^[a-f0-9]{32}$')
 NAME = re.compile(r'^[a-z0-9][a-z0-9.+_-]{0,62}$')
 HOST = re.compile(r'^[a-z0-9][a-z0-9-]{0,62}$')
@@ -95,8 +96,9 @@ def cloud_config(spec, sw, build_key, host_private, host_public, admin_keys, app
     }
     if admin_keys:
         config['ssh_authorized_keys'] = admin_keys
-    if appliance:
-        config['bootcmd'] = [['sh', '-c', hello]]
+    # Units present before the install, so the checks can name the services the install added.
+    base = '[ -e %s ] || systemctl list-unit-files --type=service --no-legend | cut -d" " -f1 | sort > %s' % (UNITS_BASE, UNITS_BASE)
+    config['bootcmd'] = [['sh', '-c', base]] + ([['sh', '-c', hello]] if appliance else [])
     return '#cloud-config\n' + json.dumps(config, indent=1, ensure_ascii=True) + '\n'
 
 
@@ -177,6 +179,8 @@ def check_script(sw):
         'for p in %s; do if %s; then echo "@@pkg $p ok"; else echo "@@pkg $p missing"; echo "@@alt $p $(%s | awk \'{print length($0), $0}\' | sort -n | cut -d" " -f2 | head -40 | tr "\\n" " ")"; fi; done'
         % (q(sw['packages']), has, alt),
         'for s in %s; do echo "@@svc $s $(systemctl is-active "$s" 2>/dev/null || true)"; done' % q(sw['services']),
+        'systemctl list-unit-files --type=service --no-legend 2>/dev/null | cut -d" " -f1 | sort | comm -13 %s - 2>/dev/null'
+        ' | grep -v "@" | head -10 | sed "s/^/@@newunit /"' % UNITS_BASE,
         'for s in %s; do systemctl list-unit-files --type=service --no-legend 2>/dev/null | awk \'{print $1}\' | grep -i "$s" | head -3 | sed "s/^/@@unit $s /"; done'
         % q(sw['services']),
         'for port in %s; do if ss -Hltn "sport = :$port" 2>/dev/null | grep -q .; then echo "@@port $port ok"; else echo "@@port $port closed"; fi; done'
@@ -212,15 +216,21 @@ def evaluate(spec, sw, output, repaired=False):
         errors = [line for line in get('installlog') if package in line][:1]
         detail = '' if ok else '; '.join(['not installed'] + errors + ['candidates: ' + (', '.join(alternatives.get(package, [])) or 'none found')])
         add('package ' + package, ok, detail)
+        if not ok:
+            checks[-1]['candidates'] = alternatives.get(package, [])
     units = {}
     for item in get('unit'):
         service, _, unit = item.partition(' ')
         units.setdefault(service, []).append(unit)
     active = dict(item.split(' ', 1) for item in get('svc') if ' ' in item)
+    added = [unit.strip()[:-len('.service')] for unit in get('newunit') if unit.strip().endswith('.service')]
     for service in sw['services']:
         state = active.get(service, 'unknown').strip() or 'unknown'
-        known = ', '.join(units.get(service, [])) or 'none found'
-        add('service ' + service, state == 'active', '' if state == 'active' else 'state %s; unit files: %s' % (state, known))
+        found = [unit.strip()[:-len('.service')] for unit in units.get(service, []) if unit.strip().endswith('.service')]
+        choices = [name for name in dict.fromkeys(found + added) if NAME.fullmatch(name)][:6]
+        add('service ' + service, state == 'active', '' if state == 'active' else 'state %s; services available: %s' % (state, ', '.join(choices) or 'none found'))
+        if state != 'active':
+            checks[-1]['candidates'] = choices
     listening = dict(item.split(' ', 1) for item in get('port') if ' ' in item)
     for port in sw['ports']:
         ok = listening.get(str(port)) == 'ok'
@@ -308,6 +318,14 @@ def guard(laya_config, request, text):
     return {'decision': answer['choice'], 'p': answer['p'], 'ms': ms}
 
 
+def choices(failures, history):
+    """Names the model may use: what the VM reported, minus package sets that already failed."""
+    tried = {name for h in history if h.get('action') == 'install_packages' and h.get('ok') is False for name in h.get('packages') or []}
+    pick = lambda kind: [name for f in failures if f['check'].startswith(kind + ' ') for name in f.get('candidates') or []
+                         if NAME.fullmatch(name) and name not in tried]
+    return {'packages': list(dict.fromkeys(pick('package')))[:12], 'services': list(dict.fromkeys(pick('service')))[:12]}
+
+
 def plan(message):
     spec, history = message['spec'], message.get('history') or []
     software(spec)
@@ -316,7 +334,7 @@ def plan(message):
         failures = [{'check': message['phase'], 'detail': 'the machine did not become reachable in time'}]
     slm_module = load('slm', 'xoa-hl-slm.py')
     try:
-        step, ms = slm_module.repair(slm_module.Slm(message.get('slm')), message['request'], spec, failures, history)
+        step, ms = slm_module.repair(slm_module.Slm(message.get('slm')), message['request'], spec, failures, history, choices(failures, history))
     except Exception as exc:
         return {'action': 'give_up', 'reason': 'slm_unavailable', 'refused': str(exc)[:64]}
     step['services'] = step['services'] or list(spec.get('software', {}).get('services', []))

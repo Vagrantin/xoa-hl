@@ -156,17 +156,19 @@ Steps:
 - recreate_vm: delete this new machine and build it again from scratch (last resort).
 - give_up: nothing above can fix it; a human must look.
 Prefer the smallest step that fixes the failed checks.
-A package that is not installed: pick a replacement from its "candidates" (they exist in the machine's repositories).
-A service with another unit name: use the name from "unit files", without ".service".
+A package that is not installed: install a replacement from its "candidates" (they exist in the machine's repositories).
+A service that is not active: restart one of the "services available" (installed on the machine).
 Never repeat a step with the same names when it already failed. recreate_vm only helps a machine that never became reachable.
 Answer with the JSON object only.'''
 
 
-def repair_schema():
+def repair_schema(choices=None):
+    """With choices, names are closed lists from the VM; an empty list allows no name at all."""
+    choices = choices or {}
+    names = lambda key, limit: {'type': 'array', 'items': {'enum': choices[key]} if choices.get(key) else PACKAGE,
+                                'maxItems': limit if choices.get(key) or key not in choices else 0}
     return {'type': 'object', 'additionalProperties': False, 'required': ['action', 'packages', 'services', 'reason'],
-            'properties': {'action': {'enum': REPAIR_ACTIONS},
-                           'packages': {'type': 'array', 'maxItems': 4, 'items': PACKAGE},
-                           'services': {'type': 'array', 'maxItems': 3, 'items': PACKAGE},
+            'properties': {'action': {'enum': REPAIR_ACTIONS}, 'packages': names('packages', 4), 'services': names('services', 3),
                            'reason': {'type': 'string', 'maxLength': 160}}}
 
 
@@ -177,7 +179,7 @@ def tried(step):
     return '%s %s: %s%s' % (step.get('action'), names, outcome, (' (' + detail + ')') if detail and step.get('ok') is False else '')
 
 
-def repair(slm, request, spec, failures, history):
+def repair(slm, request, spec, failures, history, choices=None):
     software = spec.get('software') or {}
     user = ('Request: %s\nMachine: template %s, family %s, %s vCPU, %s MiB, %s GiB disk\n'
             'Wanted packages: %s; services: %s; ports: %s\n\nFailed checks:\n%s\n\nSteps already tried: %s') % (
@@ -186,7 +188,7 @@ def repair(slm, request, spec, failures, history):
         ', '.join(str(p) for p in software.get('ports', [])) or 'none',
         '\n'.join('- %s: %s' % (f['check'], f.get('detail', '')[:300]) for f in failures[:8]) or '- none',
         '; '.join(tried(h) for h in history[-6:]) or 'none')
-    value, ms = slm.ask(REPAIR_SYSTEM, user, repair_schema(), max_tokens=120)
+    value, ms = slm.ask(REPAIR_SYSTEM, user, repair_schema(choices), max_tokens=120)
     # The reason is shown to the administrator only: printable, single line.
     value['reason'] = re.sub(r'[\x00-\x1f\x7f]+', ' ', value['reason']).strip()
     return value, ms

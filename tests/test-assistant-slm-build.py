@@ -168,7 +168,8 @@ class Agent(unittest.TestCase):
         self.assertEqual(config['users'][1]['ssh_authorized_keys'], ['ssh-ed25519 AAAAbuild'])
         self.assertEqual(config['ssh_authorized_keys'], ['ssh-ed25519 AAAAadmin me'])
         self.assertEqual(config['ssh_keys']['ed25519_private'], 'PRIVATE')
-        self.assertIn('192.168.0.60', config['bootcmd'][0][2])
+        self.assertIn('xoa-hl-units.base', config['bootcmd'][0][2])
+        self.assertIn('192.168.0.60', config['bootcmd'][1][2])
 
     def test_names_refuse_shell_text(self):
         for bad in (['a b'], ['x;y'], ['$(id)'], ['A'], ['-rf']):
@@ -191,7 +192,19 @@ class Agent(unittest.TestCase):
         output = '@@cloud done\n@@svc redis inactive\n@@unit redis redis-server.service\n'
         checks, _ = agent.evaluate(spec, agent.software(spec), output)
         failed = next(c for c in checks if c['check'] == 'service redis')
-        self.assertIn('redis-server.service', failed['detail'])
+        self.assertIn('services available: redis-server', failed['detail'])
+        self.assertEqual(failed['candidates'], ['redis-server'])
+
+    def test_repair_choices_are_closed_to_reported_names(self):
+        failures = [{'check': 'package mysql-server', 'candidates': ['default-mysql-server', 'mariadb-server', 'mysql-server']},
+                    {'check': 'service mysql', 'candidates': ['mariadb', 'mysql']}]
+        history = [{'action': 'install_packages', 'packages': ['mysql-server'], 'ok': False}]
+        picks = agent.choices(failures, history)
+        self.assertEqual(picks, {'packages': ['default-mysql-server', 'mariadb-server'], 'services': ['mariadb', 'mysql']})
+        schema = agent.load('slm', 'xoa-hl-slm.py').repair_schema(picks)
+        self.assertEqual(schema['properties']['packages']['items'], {'enum': ['default-mysql-server', 'mariadb-server']})
+        closed = agent.load('slm', 'xoa-hl-slm.py').repair_schema({'packages': [], 'services': ['nginx']})
+        self.assertEqual(closed['properties']['packages']['maxItems'], 0)
 
     def test_missing_package_lists_ranked_candidates(self):
         spec = {**SPEC, 'software': {**SPEC['software'], 'packages': ['apache']}}
