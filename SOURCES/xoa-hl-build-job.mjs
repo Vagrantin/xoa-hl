@@ -66,7 +66,7 @@ export function createBuildJob({ proposalId, request, spec: approved, bindings, 
 
   async function create() {
     view.status = 'creating'
-    const prepared = await agentCall('prepare', { appliance_address: applianceAddress, admin_keys: config.admin_ssh_keys ?? [] })
+    const prepared = await agentCall('prepare', { appliance_address: applianceAddress, admin_keys: config.build?.admin_ssh_keys ?? [] })
     view.admin_access = prepared.admin_access === true
     const { params } = buildVmCreateParams({ proposalId, spec: approved, bindings, templateDisks, cloudConfig: prepared.cloud_config, jobTag: tag })
     params.memory = spec.memory_mb * 1024 ** 2

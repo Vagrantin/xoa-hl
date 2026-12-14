@@ -204,7 +204,8 @@ def evaluate(spec, sw, output):
         add('service ' + service, state == 'active', '' if state == 'active' else 'state %s; unit files: %s' % (state, known))
     listening = dict(item.split(' ', 1) for item in get('port') if ' ' in item)
     for port in sw['ports']:
-        add('port %d' % port, listening.get(str(port)) == 'ok', 'not listening', hard=port in sw['hard_ports'])
+        ok = listening.get(str(port)) == 'ok'
+        add('port %d' % port, ok, '' if ok else 'not listening', hard=port in sw['hard_ports'])
     try:
         disk = int((get('disk') or ['0'])[0]) / 1024 ** 3
         add('disk', disk >= spec['disk_gb'] - 1, 'root filesystem %.1f GiB' % disk)

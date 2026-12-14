@@ -272,8 +272,11 @@ export function createBridge({ isEnabled = enabled, readConfig = loadConfig, com
             if (decided.kind === 'clarify') question = { request: question?.request ?? request, options: options(decided.options) ?? [] }
             else if (decided.kind !== 'nothing_pending') question = null
             if (decided.kind === 'proposal') {
+              // The SLM turn can outlast the store's 30 s freshness window: validate against a new read.
+              const fresh = await collect()
+              await auth()
               const outcome = await call('propose', { turn_id: begun.turn_id, request: asked, spec: decided.spec,
-                snapshot, live: liveCreation(config), replaces: null })
+                snapshot: fresh, live: liveCreation(config), replaces: null })
               if (outcome.proposal) { reply.proposal = outcome.proposal; previous = decided.spec; waiting = outcome.proposal.id }
               else reply.rejected = typeof outcome.rejected === 'string' ? outcome.rejected : 'proposal_unavailable'
             }

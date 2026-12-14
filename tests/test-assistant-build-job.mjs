@@ -21,7 +21,7 @@ function harness(script) {
   }
   const agent = async message => script(message, { vms, calls })
   const job = createBuildJob({ proposalId: 'p1', request: 'debian web server', spec, bindings, templateDisks, xo, callApi, agent,
-    record: async (event, detail) => records.push([event, detail]), auth: async () => {}, config: {}, applianceAddress: '192.168.0.60',
+    record: async (event, detail) => records.push([event, detail]), auth: async () => {}, config: { build: { admin_ssh_keys: ['ssh-ed25519 AAAAadmin'] } }, applianceAddress: '192.168.0.60',
     clock: () => clock, sleep: async ms => { clock += ms } })
   return { job, vms, calls, records }
 }
@@ -30,7 +30,7 @@ function harness(script) {
 {
   let probes = 0
   const { job, calls, records } = harness(message => {
-    if (message.op === 'prepare') { assert.equal(message.appliance_address, '192.168.0.60'); return { cloud_config: '#cloud-config\n{}\n', admin_access: false } }
+    if (message.op === 'prepare') { assert.equal(message.appliance_address, '192.168.0.60'); assert.deepEqual(message.admin_keys, ['ssh-ed25519 AAAAadmin']); return { cloud_config: '#cloud-config\n{}\n', admin_access: false } }
     if (message.op === 'probe') return ++probes < 3 ? { phase: 'installing', ip: '192.168.0.80' } : { phase: 'checked', ip: '192.168.0.80', ok: true, checks: [] }
     if (message.op === 'finish') return { revoked: true }
     throw new Error('unexpected ' + message.op)
