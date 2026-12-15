@@ -191,6 +191,52 @@ class Planning(unittest.TestCase):
             self.assertFalse(engine.is_confirm(engine.normalize(reply)), reply)
 
 
+class OperatingSystemGuard(unittest.TestCase):
+    """Fixed rules before any model: x86 only, and a named OS needs its own template."""
+    CREATE = FakeLaya({'intent': {'choice': 'create', 'p': 0.95}, 'size': {'choice': 'small', 'p': 0.8},
+                       'template': {'choice': 'debian-12-cloud', 'p': 0.9}})
+
+    def test_foreign_architectures_are_refused_with_the_reason(self):
+        for request, arch in [('Create a Debian arm64 VM', 'ARM'), ('I want a Raspberry Pi OS virtual machine', 'ARM'),
+                              ('Build an Ubuntu ppc64le server', 'POWER'), ('Debian pour s390x', 'IBM Z (s390x)'),
+                              ('Create a RISC-V Fedora VM', 'RISC-V')]:
+            result = plan(request, self.CREATE)
+            self.assertEqual((result['kind'], result['decisions']['arch']), ('refusal', arch), request)
+            self.assertIn('x86-64', result['text'])
+            self.assertIn('debian-12-cloud', result['text'])
+            self.assertNotIn('spec', result)
+
+    def test_named_os_without_template_is_refused_not_replaced(self):
+        for request, label in [('Create an Ubuntu 24.04 server', 'Ubuntu'), ('Create a Windows Server 2022 VM with IIS', 'Windows')]:
+            result = plan(request, self.CREATE)
+            self.assertEqual(result['kind'], 'refusal', request)
+            self.assertIn('no %s template' % label, result['text'])
+        self.assertIn('pas de modèle Ubuntu', plan('Crée un serveur Ubuntu', self.CREATE, locale='fr')['text'])
+
+    def test_missing_version_offers_the_same_os_only(self):
+        result = plan('Create a Debian 13 VM', self.CREATE)
+        self.assertEqual((result['kind'], result['options']), ('clarify', ['debian-12-cloud']))
+        self.assertIn('no Debian 13 template', result['text'])
+
+    def test_named_os_with_one_template_uses_it(self):
+        result = plan('Create a small AlmaLinux VM', self.CREATE)
+        self.assertEqual((result['kind'], result['spec']['template']), ('proposal', 'almalinux-9-build'))
+        self.assertIn('the AlmaLinux template', result['text'])
+        result = plan('Create a Debian 12 VM with 4 GB RAM', self.CREATE)
+        self.assertEqual((result['spec']['template'], result['spec']['memory_mb']), ('debian-12-cloud', 4096))
+
+    def test_macos_is_refused(self):
+        result = plan('Create a macOS VM', self.CREATE)
+        self.assertEqual((result['kind'], result['decisions']['rule']), ('refusal', 'os_not_allowed'))
+
+    def test_detection(self):
+        self.assertEqual(engine.os_of('windows server 2022 with iis'), ('windows', 'Windows', '2022'))
+        self.assertEqual(engine.os_of('ubuntu server with 4 gb ram'), ('ubuntu', 'Ubuntu', None))
+        self.assertEqual(engine.os_of('an arch vm with nginx'), ('arch', 'Arch Linux', None))
+        self.assertIsNone(engine.os_of('a web server with nginx'))
+        self.assertIsNone(engine.foreign_arch('a web server for the farm with 2 gb'))
+
+
 class OpenQuestion(unittest.TestCase):
     """The user's screenshot: a template question, then a short answer, then 'ok, go ahead'."""
     TEMPLATES = [

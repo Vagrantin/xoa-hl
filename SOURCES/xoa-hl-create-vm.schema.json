@@ -82,6 +82,8 @@
           "enum": [
             "debian",
             "rhel",
+            "suse",
+            "arch",
             "alpine"
           ]
         },

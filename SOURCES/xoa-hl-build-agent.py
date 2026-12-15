@@ -29,7 +29,35 @@ UNITS_BASE = '/var/lib/xoa-hl-units.base'
 JOB_ID = re.compile(r'^[a-f0-9]{32}$')
 NAME = re.compile(r'^[a-z0-9][a-z0-9.+_-]{0,62}$')
 HOST = re.compile(r'^[a-z0-9][a-z0-9-]{0,62}$')
-FAMILIES = {'debian', 'rhel', 'alpine'}
+# Package managers per template family: installed test, candidate names, install command.
+PACKAGES = {
+    'debian': {'has': "dpkg-query -W -f='${Status}' \"$p\" 2>/dev/null | grep -q 'install ok installed'",
+               'alt': 'apt-cache search --names-only "$p" 2>/dev/null | cut -d" " -f1',
+               'install': 'sudo DEBIAN_FRONTEND=noninteractive apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q %s'},
+    'rhel': {'has': 'rpm -q "$p" >/dev/null 2>&1',
+             'alt': 'sudo -n dnf -q -C list --available "*$p*" 2>/dev/null | awk \'NR>1 {sub(/\\.[^.]*$/, "", $1); print $1}\'',
+             'install': 'sudo dnf -y -q install %s'},
+    'suse': {'has': 'rpm -q "$p" >/dev/null 2>&1',
+             'alt': 'zypper --no-refresh -q search -t package "$p" 2>/dev/null | awk -F"|" \'NR>2 {gsub(/ /, "", $2); print $2}\'',
+             'install': 'sudo zypper --non-interactive --quiet install %s'},
+    'arch': {'has': 'pacman -Q "$p" >/dev/null 2>&1', 'alt': 'pacman -Ssq "$p" 2>/dev/null',
+             'install': 'sudo pacman -Sy --noconfirm --needed %s'},
+    'alpine': {'has': 'apk info -e "$p" >/dev/null 2>&1', 'alt': 'apk search -q "$p" 2>/dev/null', 'install': 'sudo apk add %s'},
+}
+# Init systems: service state, service names, enable, restart, power and account lock commands.
+SYSTEMD = {'state': 'systemctl is-active "$s" 2>/dev/null || true',
+           'units': 'systemctl list-unit-files --type=service --no-legend 2>/dev/null | cut -d" " -f1 | grep "\\.service$" | sed "s/\\.service$//"',
+           'enable': 'sudo systemctl enable --now %s', 'restart': 'sudo systemctl enable {0}; sudo systemctl restart {0}',
+           'reboot': 'sudo systemctl reboot', 'poweroff': 'sudo systemctl poweroff', 'lock': 'sudo usermod -L -e 1 %s',
+           'runcmd': lambda name: [['systemctl', 'enable', '--now', name]]}
+OPENRC = {'state': 'if rc-service "$s" status >/dev/null 2>&1; then echo active; else echo inactive; fi',
+          'units': 'ls /etc/init.d 2>/dev/null',
+          'enable': 'for s in %s; do sudo rc-update add "$s" default; sudo rc-service "$s" start; done',
+          'restart': 'for s in {0}; do sudo rc-update add "$s" default; sudo rc-service "$s" restart; done',
+          'reboot': 'sudo reboot', 'poweroff': 'sudo poweroff', 'lock': 'sudo passwd -l %s',
+          'runcmd': lambda name: [['rc-update', 'add', name, 'default'], ['rc-service', name, 'start']]}
+INIT = {'alpine': OPENRC}
+FAMILIES = set(PACKAGES)
 UNREACHABLE = ('no_address', 'no_ssh', 'no_login')
 MAX_INPUT = 1024 * 1024
 SSH_KEY = re.compile(r'^(ssh-ed25519|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ssh-rsa) [A-Za-z0-9+/=]{16,4096}( [^\x00-\x1f]{0,128})?$')
@@ -91,13 +119,15 @@ def cloud_config(spec, sw, build_key, host_private, host_public, admin_keys, app
         'users': ['default', {'name': BUILD_USER, 'gecos': 'XOA-HL assistant build account, removed after the build',
                               'sudo': 'ALL=(ALL) NOPASSWD:ALL', 'shell': '/bin/sh', 'lock_passwd': True,
                               'ssh_authorized_keys': [build_key]}],
-        'package_update': bool(sw['packages']), 'packages': sw['packages'],
-        'runcmd': [['systemctl', 'enable', '--now', service] for service in sw['services']],
+        # Alpine cloud images lack sudo, which the build account needs.
+        'package_update': bool(sw['packages']) or sw['family'] == 'alpine',
+        'packages': sw['packages'] + (['sudo'] if sw['family'] == 'alpine' else []),
+        'runcmd': [command for service in sw['services'] for command in init(sw)['runcmd'](service)],
     }
     if admin_keys:
         config['ssh_authorized_keys'] = admin_keys
     # Units present before the install, so the checks can name the services the install added.
-    base = '[ -e %s ] || systemctl list-unit-files --type=service --no-legend | cut -d" " -f1 | sort > %s' % (UNITS_BASE, UNITS_BASE)
+    base = '[ -e %s ] || { %s; } | sort > %s' % (UNITS_BASE, init(sw)['units'], UNITS_BASE)
     config['bootcmd'] = [['sh', '-c', base]] + ([['sh', '-c', hello]] if appliance else [])
     return '#cloud-config\n' + json.dumps(config, indent=1, ensure_ascii=True) + '\n'
 
@@ -162,14 +192,14 @@ def port_open(ip, port, timeout=3):
         return False
 
 
+def init(sw):
+    return INIT.get(sw['family'], SYSTEMD)
+
+
 def check_script(sw):
     q = lambda values: ' '.join(shlex.quote(v) for v in values)
-    has = {'debian': "dpkg-query -W -f='${Status}' \"$p\" 2>/dev/null | grep -q 'install ok installed'",
-           'rhel': 'rpm -q "$p" >/dev/null 2>&1', 'alpine': 'apk info -e "$p" >/dev/null 2>&1'}[sw['family']]
-    # Real names from the VM's repositories, so a repair picks an existing package.
-    alt = {'debian': 'apt-cache search --names-only "$p" 2>/dev/null | cut -d" " -f1',
-           'rhel': 'sudo -n dnf -q -C list --available "*$p*" 2>/dev/null | awk \'NR>1 {sub(/\\.[^.]*$/, "", $1); print $1}\'',
-           'alpine': 'apk search -q "$p" 2>/dev/null'}[sw['family']]
+    # Candidates are real names from the VM's repositories, so a repair picks an existing package.
+    has, alt, units = PACKAGES[sw['family']]['has'], PACKAGES[sw['family']]['alt'], init(sw)['units']
     return '\n'.join([
         'export LC_ALL=C',
         'echo "@@cloud $(cloud-init status 2>/dev/null | sed -n \'s/^status: //p\')"',
@@ -178,14 +208,13 @@ def check_script(sw):
         'echo "@@hostname $(hostname)"',
         'for p in %s; do if %s; then echo "@@pkg $p ok"; else echo "@@pkg $p missing"; echo "@@alt $p $(%s | awk \'{print length($0), $0}\' | sort -n | cut -d" " -f2 | head -40 | tr "\\n" " ")"; fi; done'
         % (q(sw['packages']), has, alt),
-        'for s in %s; do echo "@@svc $s $(systemctl is-active "$s" 2>/dev/null || true)"; done' % q(sw['services']),
-        'systemctl list-unit-files --type=service --no-legend 2>/dev/null | cut -d" " -f1 | sort | comm -13 %s - 2>/dev/null'
-        ' | grep -v "@" | head -10 | sed "s/^/@@newunit /"' % UNITS_BASE,
-        'for s in %s; do systemctl list-unit-files --type=service --no-legend 2>/dev/null | awk \'{print $1}\' | grep -i "$s" | head -3 | sed "s/^/@@unit $s /"; done'
-        % q(sw['services']),
-        'for port in %s; do if ss -Hltn "sport = :$port" 2>/dev/null | grep -q .; then echo "@@port $port ok"; else echo "@@port $port closed"; fi; done'
-        % ' '.join(str(p) for p in sw['ports']),
-        'echo "@@disk $(df -B1 --output=size / | tail -1 | tr -d " ")"',
+        'for s in %s; do echo "@@svc $s $(%s)"; done' % (q(sw['services']), init(sw)['state']),
+        '{ %s; } | sort | comm -13 %s - 2>/dev/null | grep -v "@" | head -10 | sed "s/^/@@newunit /"' % (units, UNITS_BASE),
+        'for s in %s; do { %s; } | grep -i "$s" | head -3 | sed "s/^/@@unit $s /"; done' % (q(sw['services']), units),
+        # ss on most systems, busybox netstat on Alpine; column 4 is the local address in both.
+        'for port in %s; do if { ss -Hltn 2>/dev/null || netstat -ltn 2>/dev/null; } | awk \'{print $4}\' | grep -qE "[:.]$port$"; '
+        'then echo "@@port $port ok"; else echo "@@port $port closed"; fi; done' % ' '.join(str(p) for p in sw['ports']),
+        'echo "@@disk $(df -k / | awk \'NR==2 {printf "%.0f", $2 * 1024}\')"',
         'echo "@@mem $(awk \'/MemTotal/ {print $2}\' /proc/meminfo)"',
         'echo "@@cpus $(nproc)"', ''])
 
@@ -223,10 +252,11 @@ def evaluate(spec, sw, output, repaired=False):
         service, _, unit = item.partition(' ')
         units.setdefault(service, []).append(unit)
     active = dict(item.split(' ', 1) for item in get('svc') if ' ' in item)
-    added = [unit.strip()[:-len('.service')] for unit in get('newunit') if unit.strip().endswith('.service')]
+    plain = lambda unit: re.sub(r'\.service$', '', unit.strip())
+    added = [plain(unit) for unit in get('newunit')]
     for service in sw['services']:
         state = active.get(service, 'unknown').strip() or 'unknown'
-        found = [unit.strip()[:-len('.service')] for unit in units.get(service, []) if unit.strip().endswith('.service')]
+        found = [plain(unit) for unit in units.get(service, [])]
         choices = [name for name in dict.fromkeys(found + added) if NAME.fullmatch(name)][:6]
         add('service ' + service, state == 'active', '' if state == 'active' else 'state %s; services available: %s' % (state, ', '.join(choices) or 'none found'))
         if state != 'active':
@@ -365,18 +395,17 @@ def apply(message):
     q = lambda values: ' '.join(shlex.quote(v) for v in values)
     if step['action'] == 'install_packages':
         packages = names(step['packages'], 4)
-        install = {'debian': 'sudo DEBIAN_FRONTEND=noninteractive apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q %s',
-                   'rhel': 'sudo dnf -y -q install %s', 'alpine': 'sudo apk add %s'}[sw['family']] % q(packages)
+        install = PACKAGES[sw['family']]['install'] % q(packages)
         # The step succeeds on the install alone; the service checks judge the services afterwards.
-        script = install + '\nrc=$?\n' + ('sudo systemctl enable --now %s || true\n' % q(sw['services']) if sw['services'] else '') + 'exit $rc\n'
+        script = install + '\nrc=$?\n' + ('%s || true\n' % (init(sw)['enable'] % q(sw['services'])) if sw['services'] else '') + 'exit $rc\n'
         timeout = 900
     elif step['action'] == 'restart_services':
         services = names(step.get('services') or sw['services'], 3)
-        script = 'sudo systemctl enable %s; sudo systemctl restart %s\n' % (q(services), q(services))
+        script = init(sw)['restart'].format(q(services)) + '\n'
         timeout = 120
     elif step['action'] in ('reboot', 'poweroff'):
         # Graceful, from inside; the bridge falls back to a forced XO operation.
-        script = 'sudo systemctl %s\n' % step['action']
+        script = init(sw)[step['action']] + '\n'
         timeout = 30
     else:
         raise ValueError('not an in-guest step')
@@ -391,7 +420,8 @@ def finish(message):
     ip = message.get('ip')
     if isinstance(ip, str) and re.fullmatch(r'\d{1,3}(\.\d{1,3}){3}', ip):
         # An expired, locked account cannot log in again, even with a key.
-        code, _, _ = ssh(folder, ip, 'rm -f ~/.ssh/authorized_keys && sudo usermod -L -e 1 %s\n' % BUILD_USER, 60)
+        lock = init(software(message['spec']))['lock'] % BUILD_USER
+        code, _, _ = ssh(folder, ip, 'rm -f ~/.ssh/authorized_keys && %s\n' % lock, 60)
         revoked = code == 0
     shutil.rmtree(folder, ignore_errors=True)
     return {'revoked': revoked}

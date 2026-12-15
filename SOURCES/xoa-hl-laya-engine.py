@@ -33,6 +33,38 @@ GENERIC = {'image', 'minimal', 'build', 'tools', 'server', 'linux', 'with', 'tem
            'machine', 'cloud', 'base', 'for', 'the', 'and', 'vms', 'other', 'install', 'media', 'default', 'new'}
 SIZES = {'tiny': (1, 1024), 'small': (2, 2048), 'medium': (4, 8192), 'large': (8, 16384)}
 TAG = 'xoa-hl-assistant'
+# Operating systems a request can name: key, label, pattern on normalized text. The model never overrides these.
+OS_NAMES = [
+    ('windows', 'Windows', r'windows|\bwin ?(?:10|11|server|20(?:16|19|22|25))\b|ウィンドウズ'),
+    ('ubuntu', 'Ubuntu', r'[kx]?ubuntu|ウブンツ|ウブントゥ'),
+    ('debian', 'Debian', r'debian|デビアン'),
+    ('almalinux', 'AlmaLinux', r'alma ?linux|\balma\b'),
+    ('rocky', 'Rocky Linux', r'rocky'),
+    ('centos', 'CentOS', r'centos'),
+    ('rhel', 'Red Hat Enterprise Linux', r'\brhel\b|red ?hat'),
+    ('oracle', 'Oracle Linux', r'oracle ?linux'),
+    ('fedora', 'Fedora', r'fedora|フェドラ'),
+    ('opensuse', 'openSUSE', r'open ?suse|\bleap\b|tumbleweed'),
+    ('sles', 'SUSE Linux Enterprise', r'\bsles\b|suse linux enterprise'),
+    ('arch', 'Arch Linux', r'arch ?linux|\ban arch\b|\barch (?:vm|server|machine)\b'),
+    ('alpine', 'Alpine Linux', r'alpine'),
+    ('gentoo', 'Gentoo', r'gentoo'), ('nixos', 'NixOS', r'\bnix ?os\b'), ('kali', 'Kali Linux', r'\bkali\b'),
+    ('mint', 'Linux Mint', r'linux ?mint'), ('manjaro', 'Manjaro', r'manjaro'), ('amazon', 'Amazon Linux', r'amazon ?linux'),
+    ('freebsd', 'FreeBSD', r'freebsd'), ('openbsd', 'OpenBSD', r'openbsd'), ('netbsd', 'NetBSD', r'netbsd'),
+    ('pfsense', 'pfSense', r'pfsense'), ('opnsense', 'OPNsense', r'opnsense'), ('truenas', 'TrueNAS', r'truenas'),
+    ('flatcar', 'Flatcar', r'flatcar'), ('talos', 'Talos Linux', r'\btalos\b'), ('slackware', 'Slackware', r'slackware'),
+    ('macos', 'macOS', r'mac ?os|\bos ?x\b|macintosh'),
+]
+# Licensed for other hardware only: refused even with a template.
+NOT_ALLOWED_OS = {'macos'}
+# XCP-ng runs x86 guests only. Label, pattern.
+FOREIGN_ARCH = [
+    ('ARM', r'\barm(?:64|hf|el|v[5-9]\w*)?\b|aarch64|raspberry|raspbian|\braspi\b|apple silicon|graviton|ampere'),
+    ('POWER', r'ppc64(?:le)?|powerpc|\bpower ?(?:8|9|10|11)\b'),
+    ('IBM Z (s390x)', r'\bs390x?\b|mainframe|\bz/?os\b'),
+    ('RISC-V', r'risc-?v|riscv(?:64)?'),
+    ('MIPS', r'\bmips(?:64)?(?:el)?\b'), ('SPARC', r'sparc'), ('LoongArch', r'loong(?:arch|son)'),
+]
 
 # Word lists are matched on NFKC, lower-cased text. Japanese entries match as substrings.
 SIZE_WORDS = {
@@ -107,6 +139,11 @@ TEXT = {
         'laya_down': 'The local decision model did not answer, so only explicit details were used.',
         'halted': 'Reply "ok" or press Build to create it. It will be created halted.',
         'template_slm': 'template {value}, chosen for your request by the local model',
+        'template_os': 'template {value}, the {os} template',
+        'arch_refusal': 'I cannot build that: XCP-ng runs x86-64 (64-bit Intel or AMD) virtual machines only, and this request needs a {arch} processor. Templates I can use: {names}.',
+        'os_missing': 'I cannot build that: there is no {os} template in this pool. Templates I can use: {names}. An administrator can add an {os} template first.',
+        'os_version_missing': 'There is no {os} {version} template. {os} templates I can use: {names}. Name one of them, or ask an administrator to add {os} {version}.',
+        'os_not_allowed': 'I cannot build {os}: its licence allows it only on Apple hardware, not as a virtual machine on XCP-ng.',
         'software': 'install {packages}',
         'software_checks': 'then check {checks}',
         'build_note': 'After you confirm, I create it, start it, install it and test it until it works, or stop and tell you why.',
@@ -147,6 +184,11 @@ TEXT = {
         'laya_down': "Le modèle de décision local n'a pas répondu : seuls les détails explicites ont été utilisés.",
         'halted': 'Répondez « ok » ou cliquez sur Créer pour la créer. Elle sera créée arrêtée.',
         'template_slm': 'modèle {value}, choisi pour votre demande par le modèle local',
+        'template_os': 'modèle {value}, le modèle {os}',
+        'arch_refusal': "Je ne peux pas la créer : XCP-ng n'exécute que des machines virtuelles x86-64 (Intel ou AMD 64 bits), et cette demande exige un processeur {arch}. Modèles utilisables : {names}.",
+        'os_missing': "Je ne peux pas la créer : il n'y a pas de modèle {os} dans ce pool. Modèles utilisables : {names}. Un administrateur peut d'abord ajouter un modèle {os}.",
+        'os_version_missing': "Il n'y a pas de modèle {os} {version}. Modèles {os} utilisables : {names}. Nommez-en un, ou demandez à un administrateur d'ajouter {os} {version}.",
+        'os_not_allowed': "Je ne peux pas créer {os} : sa licence ne l'autorise que sur du matériel Apple, pas en machine virtuelle sur XCP-ng.",
         'software': 'installer {packages}',
         'software_checks': 'puis vérifier {checks}',
         'build_note': "Après votre accord, je la crée, la démarre, l'installe et la teste jusqu'à ce qu'elle fonctionne, ou je m'arrête et vous explique pourquoi.",
@@ -187,6 +229,11 @@ TEXT = {
         'laya_down': 'ローカルの判定モデルが応答しなかったため、明示された内容のみを使用しました。',
         'halted': '作成するには「はい」と返信するか「作成」を押してください。VM は停止状態で作成されます。',
         'template_slm': 'テンプレート {value}（ローカルモデルがご要望から選択）',
+        'template_os': 'テンプレート {value}（{os} のテンプレート）',
+        'arch_refusal': '作成できません。XCP-ng で動かせるのは x86-64（64 ビットの Intel または AMD）の仮想マシンだけで、このご依頼には {arch} プロセッサーが必要です。使えるテンプレート: {names}。',
+        'os_missing': '作成できません。このプールには {os} のテンプレートがありません。使えるテンプレート: {names}。先に管理者が {os} のテンプレートを追加できます。',
+        'os_version_missing': '{os} {version} のテンプレートはありません。使える {os} のテンプレート: {names}。どれかを指定するか、{os} {version} の追加を管理者に依頼してください。',
+        'os_not_allowed': '{os} は作成できません。ライセンスで Apple 製ハードウェア上でのみ許可されており、XCP-ng の仮想マシンとしては使えません。',
         'software': '{packages} をインストール',
         'software_checks': 'その後 {checks} を確認',
         'build_note': '確認後、作成・起動・インストールを行い、動作するまでテストします。直せない場合は停止して理由をお伝えします。',
@@ -309,6 +356,36 @@ def keyword_template(text, templates):
         template = next(t for t in templates if t['name'] == name)
         return name, sorted(wanted & tokens(template['name'] + ' ' + template.get('description', '')))
     return None, []
+
+
+def os_of(text):
+    """First operating system named in the text, with its version if one follows: (key, label, version)."""
+    hits = []
+    for key, label, pattern in OS_NAMES:
+        match = re.search(pattern, text)
+        if match:
+            after = re.match(r'[\s-]*(?:server|linux|leap|enterprise)?[\s-]*(\d+(?:[.,]\d+)?)(?![\d.,]*\s*(?:gib|gb|go|g|cpu|vcpu|core|ram))', text[match.end():])
+            hits.append((match.start(), key, label, after.group(1).replace(',', '.') if after else None))
+    return min(hits)[1:] if hits else None
+
+
+def has_version(template, version):
+    words = re.sub(r'[-_\s]+', '.', normalize(template['name'] + ' ' + (template.get('description') or '')))
+    return re.search(r'(?<!\d)(?<!\d\.)' + re.escape(version) + r'(?!\d)', words) is not None
+
+
+def template_os(template):
+    hit = os_of(normalize(template['name'])) or os_of(normalize(template.get('description') or ''))
+    return hit[0] if hit else None
+
+
+def foreign_arch(text):
+    return next((label for label, pattern in FOREIGN_ARCH if re.search(pattern, text)), None)
+
+
+def listing(templates, limit=8):
+    names = sorted(t['name'] for t in templates)
+    return ', '.join(names[:limit]) + (', ...' if len(names) > limit else '')
 
 
 def usable_templates(data):
@@ -489,6 +566,26 @@ def plan(message, laya_factory=Laya):
     else:
         facts = parse_request(text)
     notes = []
+    # Fixed rules before any model: x86 only, and a named OS must have its own template.
+    arch = foreign_arch(text)
+    if arch:
+        return {'kind': 'refusal', 'decisions': {'rule': 'foreign_architecture', 'arch': arch},
+                'text': words['arch_refusal'].format(arch=arch, names=listing(templates))}
+    wanted, os_label = os_of(answer) or os_of(text), None
+    if wanted:
+        key, label, version = wanted
+        if key in NOT_ALLOWED_OS:
+            return {'kind': 'refusal', 'decisions': {'rule': 'os_not_allowed', 'os': key}, 'text': words['os_not_allowed'].format(os=label)}
+        same = [t for t in templates if template_os(t) == key]
+        if not same:
+            return {'kind': 'refusal', 'decisions': {'rule': 'os_missing', 'os': key},
+                    'text': words['os_missing'].format(os=label, names=listing(templates))}
+        exact = [t for t in same if has_version(t, version)] if version else same
+        if not exact:
+            return {'kind': 'clarify', 'options': sorted(t['name'] for t in same), 'decisions': {'rule': 'os_version_missing', 'os': key},
+                    'text': words['os_version_missing'].format(os=label, version=version, names=listing(same))}
+        templates, by_name = exact, {t['name']: t for t in exact}
+        os_label = label + (' ' + version if version else '')
     named_template = mentioned(answer, by_name) or mentioned(text, by_name)
     offered = [t for t in templates if t['name'] in (pending or {}).get('options', [])]
     matched_template, matched_words = (None, [])
@@ -535,6 +632,8 @@ def plan(message, laya_factory=Laya):
         template = by_name[previous['template']]; lines.append(words['template_kept'].format(value=template['name']))
     elif named_template:
         template = by_name[named_template]; lines.append(words['template_explicit'].format(value=template['name']))
+    elif os_label and len(templates) == 1:
+        template = templates[0]; lines.append(words['template_os'].format(value=template['name'], os=os_label))
     elif slm_template:
         template = by_name[slm_template]; lines.append(words['template_slm'].format(value=template['name']))
     elif len(templates) == 1:

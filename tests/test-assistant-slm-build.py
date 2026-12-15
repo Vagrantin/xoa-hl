@@ -214,6 +214,22 @@ class Agent(unittest.TestCase):
         self.assertIn('candidates: apache2, apacheds, apache2-bin, libapache-x', detail)
         self.assertNotIn('bad;name', detail)
 
+    def test_families_use_their_own_package_manager_and_init(self):
+        alpine = {**SPEC, 'software': {**SPEC['software'], 'family': 'alpine'}}
+        sw = agent.software(alpine)
+        script = agent.check_script(sw)
+        self.assertIn('rc-service "$s" status', script)
+        self.assertIn('apk info -e', script)
+        self.assertNotIn('systemctl', script)
+        config = json.loads(agent.cloud_config(alpine, sw, 'ssh-ed25519 AAAA', 'PRIV', 'ssh-ed25519 BBBB', [], None).split('\n', 1)[1])
+        self.assertIn('sudo', config['packages'])
+        self.assertIn(['rc-update', 'add', 'nginx', 'default'], config['runcmd'])
+        for family, word in [('suse', 'zypper'), ('arch', 'pacman'), ('rhel', 'dnf'), ('debian', 'apt-cache')]:
+            spec = {**SPEC, 'software': {**SPEC['software'], 'family': family}}
+            self.assertIn(word, agent.check_script(agent.software(spec)), family)
+        with self.assertRaises(ValueError):
+            agent.software({**SPEC, 'software': {**SPEC['software'], 'family': 'gentoo'}})
+
     def test_cloud_init_error_is_soft_only_after_a_repair(self):
         output = '\n'.join(['@@cloud error', '@@hostname web-01', '@@pkg nginx ok', '@@svc nginx active', '@@port 80 ok',
                             '@@disk %d' % (10 * GIB), '@@mem 2000000', '@@cpus 2'])
