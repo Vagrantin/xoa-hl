@@ -369,6 +369,11 @@ class Client(unittest.TestCase):
         self.assertEqual(schema['properties']['template']['enum'], ['debian-13-cloud', 'none'])
         Path(key.name).unlink()
 
+    def test_command_line_tools_are_never_planned_as_services(self):
+        self.answer({**WEB, 'packages': ['podman'], 'services': ['podman', 'nginx'], 'ports': []})
+        value, _ = slm.extract(slm.Slm({'url': self.url}), 'podman', [{'name': 'debian-13-cloud'}])
+        self.assertEqual(value['services'], ['nginx'])
+
     def test_schema_violation_truncation_and_remote_urls_are_refused(self):
         client = slm.Slm({'url': self.url})
         self.answer({**WEB, 'template': 'invented'})

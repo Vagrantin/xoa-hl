@@ -127,6 +127,11 @@ Answer with the JSON object only.'''
 PACKAGE = {'type': 'string', 'maxLength': 63, 'pattern': NAME.pattern}
 
 
+# Command-line tools without a daemon: never a service to check, whatever the model says.
+CLI_TOOLS = {'podman', 'buildah', 'skopeo', 'git', 'ansible', 'ansible-core', 'gcc', 'make', 'python3', 'kubectl',
+             'helm', 'terraform', 'docker-cli', 'curl', 'wget', 'vim', 'tmux', 'rsync', 'jq'}
+
+
 def extract_schema(template_names):
     return {'type': 'object', 'additionalProperties': False,
             'required': ['intent', 'template', 'size', 'packages', 'services', 'ports'],
@@ -143,7 +148,10 @@ def extract(slm, request, templates):
     lines = '\n'.join('- %s (%s): %s' % (t['name'], t.get('family') or 'none', (t.get('description') or t['name'])[:200])
                       for t in templates)
     user = 'Templates:\n%s\n\nRequest:\n%s' % (lines, request[:2000])
-    return slm.ask(EXTRACT_SYSTEM, user, extract_schema([t['name'] for t in templates]), max_tokens=160)
+    plan, ms = slm.ask(EXTRACT_SYSTEM, user, extract_schema([t['name'] for t in templates]), max_tokens=160)
+    if isinstance(plan, dict) and isinstance(plan.get('services'), list):
+        plan['services'] = [s for s in plan['services'] if s not in CLI_TOOLS]
+    return plan, ms
 
 
 # Repair: the model picks one step from a closed catalog. It never names a VM,
