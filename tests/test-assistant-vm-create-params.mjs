@@ -55,6 +55,10 @@ test('rejects shrinking the template disk', () => {
 test('rejects unknown or out-of-range spec fields', () => {
   rejects({ spec: { ...spec(), bootAfterCreate: true } }, 'invalid_spec')
   rejects({ spec: { ...spec(), cloudConfig: '#cloud-config' } }, 'invalid_spec')
+  const software = family => ({ ...spec(), software: { family, packages: [], services: [], ports: [], hard_ports: [] } })
+  assert.equal(build({ spec: software('windows'), cloudConfig: '#ps1_sysnative\nWrite-Host\n' }).params.bootAfterCreate, true)
+  rejects({ spec: software('windows'), cloudConfig: '#cloud-config\n{}\n' }, 'invalid_spec')
+  rejects({ spec: software('debian'), cloudConfig: '#ps1_sysnative\nWrite-Host\n' }, 'invalid_spec')
   rejects({ spec: { ...spec(), vcpus: 0 } }, 'invalid_spec')
   rejects({ spec: { ...spec(), memory_mb: 1.5 } }, 'invalid_spec')
   rejects({ spec: { ...spec(), name: 'Bad Name' } }, 'invalid_spec')

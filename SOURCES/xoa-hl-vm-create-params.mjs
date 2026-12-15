@@ -23,7 +23,9 @@ export function buildVmCreateParams({ proposalId, spec, bindings, templateDisks,
   const memoryBytes = positive(spec.memory_mb, 262144) * MIB
   const diskBytes = positive(spec.disk_gb, 4096) * GIB
   const tags = [...(spec.tags ?? []), ...(jobTag === null ? [] : [jobTag])]
-  if (cloudConfig !== null && (typeof cloudConfig !== 'string' || !cloudConfig.startsWith('#cloud-config\n') || cloudConfig.length > 65536 || !spec.software)) reject('invalid_spec')
+  // cloudbase-init runs PowerShell user-data on Windows; every other family gets a cloud-config.
+  const header = spec.software?.family === 'windows' ? '#ps1_sysnative\n' : '#cloud-config\n'
+  if (cloudConfig !== null && (typeof cloudConfig !== 'string' || !cloudConfig.startsWith(header) || cloudConfig.length > 65536 || !spec.software)) reject('invalid_spec')
   if (jobTag !== null && (typeof jobTag !== 'string' || !/^xoa-hl-job=[a-f0-9]{32}$/.test(jobTag))) reject('invalid_spec')
   if (!Array.isArray(tags) || tags.length > 32 || new Set(tags).size !== tags.length ||
       tags.some(tag => typeof tag !== 'string' || tag.length < 1 || tag.length > 128)) reject('invalid_spec')
