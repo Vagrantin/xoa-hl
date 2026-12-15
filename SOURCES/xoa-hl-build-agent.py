@@ -35,7 +35,7 @@ PACKAGES = {
                'alt': 'apt-cache search --names-only "$p" 2>/dev/null | cut -d" " -f1',
                'install': 'sudo DEBIAN_FRONTEND=noninteractive apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q %s'},
     'rhel': {'has': 'rpm -q "$p" >/dev/null 2>&1',
-             'alt': 'sudo -n dnf -q -C list --available "*$p*" 2>/dev/null | awk \'NR>1 {sub(/\\.[^.]*$/, "", $1); print $1}\'',
+             'alt': 'sudo -n dnf -q -C list "*$p*" 2>/dev/null | awk \'$1 ~ /\\./ {sub(/\\.[^.]*$/, "", $1); print $1}\'',
              'install': 'sudo dnf -y -q install %s'},
     'suse': {'has': 'rpm -q "$p" >/dev/null 2>&1',
              'alt': 'zypper --no-refresh -q search -t package "$p" 2>/dev/null | awk -F"|" \'NR>2 {gsub(/ /, "", $2); print $2}\'',
@@ -347,8 +347,10 @@ def check_script(sw):
         '{ sudo -n cloud-init status --long 2>/dev/null || cloud-init status --long 2>/dev/null; } | grep -iE "error|recoverable" | head -5 | sed "s/^/@@cloudlog /"',
         'grep -iE "^(E:|Error|No match|Unable to locate|Failed)" /var/log/cloud-init-output.log 2>/dev/null | tail -5 | sed "s/^/@@installlog /"',
         'echo "@@hostname $(hostname)"',
-        'for p in %s; do if %s; then echo "@@pkg $p ok"; else echo "@@pkg $p missing"; echo "@@alt $p $(%s | awk \'{print length($0), $0}\' | sort -n | cut -d" " -f2 | head -40 | tr "\\n" " ")"; fi; done'
-        % (q(sw['packages']), has, alt),
+        # An unknown name ("podman-engine") falls back to its stem ("podman") for candidates.
+        'for p in %s; do if %s; then echo "@@pkg $p ok"; else echo "@@pkg $p missing"; c=$(%s); [ -n "$c" ] || c=$(p=${p%%%%-*}; %s); '
+        'echo "@@alt $p $(echo "$c" | awk \'NF {print length($0), $0}\' | sort -n | cut -d" " -f2 | head -40 | tr "\\n" " ")"; fi; done'
+        % (q(sw['packages']), has, alt, alt),
         'for s in %s; do echo "@@svc $s $(%s)"; done' % (q(sw['services']), init(sw)['state']),
         '{ %s; } | sort | comm -13 %s - 2>/dev/null | grep -v "@" | head -10 | sed "s/^/@@newunit /"' % (units, UNITS_BASE),
         'for s in %s; do { %s; } | grep -i "$s" | head -3 | sed "s/^/@@unit $s /"; done' % (q(sw['services']), units),

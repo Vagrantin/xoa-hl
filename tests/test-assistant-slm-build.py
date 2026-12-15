@@ -267,6 +267,14 @@ class Agent(unittest.TestCase):
         self.assertEqual(config['runcmd'][0], ['sh', '-c', 'postgresql-setup --initdb'])
         self.assertEqual((config['hostname'], config['fqdn']), ('web-01', 'web-01'))
 
+    def test_unknown_package_falls_back_to_its_stem(self):
+        sw = agent.software({**SPEC, 'software': {'family': 'rhel', 'packages': ['podman-engine'], 'services': [], 'ports': [], 'hard_ports': []}})
+        line = next(l for l in agent.check_script(sw).splitlines() if '@@alt' in l)
+        self.assertIn('p=${p%%-*}', line)
+        self.assertNotIn('--available', line)
+        checks, _ = agent.evaluate(SPEC, sw, '@@pkg podman-engine missing\n@@alt podman-engine podman podman-docker\n')
+        self.assertEqual(next(c for c in checks if c['check'] == 'package podman-engine')['candidates'][0], 'podman')
+
     def test_cloud_init_error_is_soft_only_after_a_repair(self):
         output = '\n'.join(['@@cloud error', '@@hostname web-01', '@@pkg nginx ok', '@@svc nginx active', '@@port 80 ok',
                             '@@disk %d' % (10 * GIB), '@@mem 2000000', '@@cpus 2'])
