@@ -386,9 +386,9 @@ def foreign_arch(text):
     return next((label for label, pattern in FOREIGN_ARCH if re.search(pattern, text)), None)
 
 
-def listing(templates, limit=8):
+def listing(templates, limit=10):
     names = sorted(t['name'] for t in templates)
-    return ', '.join(names[:limit]) + (', ...' if len(names) > limit else '')
+    return ', '.join(names[:limit]) + (' (+%d)' % (len(names) - limit) if len(names) > limit else '')
 
 
 def usable_templates(data):
