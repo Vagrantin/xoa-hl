@@ -78,8 +78,11 @@ $errors = @()
 __HELLO__
 if (-not (Get-LocalUser -Name 'xoa-hl-build' -ErrorAction SilentlyContinue)) {
   $secret = ConvertTo-SecureString ([guid]::NewGuid().ToString() + 'Aa1!') -AsPlainText -Force
-  New-LocalUser -Name 'xoa-hl-build' -Password $secret -PasswordNeverExpires -Description 'XOA-HL assistant build account, disabled after the build' | Out-Null
-  Add-LocalGroupMember -SID 'S-1-5-32-544' -Member 'xoa-hl-build'
+  # Windows limits a local account description to 48 characters.
+  try {
+    New-LocalUser -Name 'xoa-hl-build' -Password $secret -PasswordNeverExpires -Description 'XOA-HL assistant build account' -ErrorAction Stop | Out-Null
+    Add-LocalGroupMember -SID 'S-1-5-32-544' -Member 'xoa-hl-build' -ErrorAction Stop
+  } catch { $errors += 'build account not created: ' + $_.Exception.Message }
 }
 function Write-Lf($path, $text) { [IO.File]::WriteAllText($path, (($text -replace "`r`n", "`n").Trim() + "`n")) }
 $ssh = "$env:ProgramData\ssh"

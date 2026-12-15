@@ -48,12 +48,45 @@ The pictures use demo data.
   `build.admin_ssh_keys` stay on the distribution's default user.
 - On failure the VM is kept for inspection and the reason is shown.
 
+## Request guard
+
+![Fixed rules check the processor, the operating system and its version before the SLM reads the request; a failed rule ends with a refusal or a question](images/assistant-slm-guard.en.png)
+
+- The SLM never picks another operating system than the one named: the rules
+  keep only that OS's templates before it reads the request.
+- macOS is refused even with a template: its licence allows it only on Apple
+  hardware.
+- No version named and several templates of that OS: the assistant asks which
+  one.
+
 ## Templates
 
-Only templates tagged `xoa-hl-cloud=<family>` get a build. `family` is one of
-`debian`, `rhel`, `alpine` and selects the package manager in the checks. The
-template must boot a cloud image with cloud-init and the NoCloud data source.
-Other templates keep the v1 behaviour: create only, no build.
+Only templates tagged `xoa-hl-cloud=<family>` get a build. The template must
+boot a cloud image with cloud-init (cloudbase-init for Windows) and the NoCloud
+data source. Other templates keep the v1 behaviour: create only, no build.
+
+| Family | Tested templates | Packages, services |
+|---|---|---|
+| `debian` | Debian 13, Ubuntu 26.04 | apt, systemd |
+| `rhel` | AlmaLinux 9, Rocky Linux 9, Fedora 45 | dnf, systemd |
+| `suse` | openSUSE Leap 16.1 | zypper, systemd |
+| `arch` | Arch Linux | pacman, systemd |
+| `alpine` | Alpine Linux 3.23 | apk, OpenRC |
+| `windows` | Windows Server 2025 | Windows features, Windows services, PowerShell over SSH |
+
+Fixed tables, never from the model:
+
+- **Server packages.** On EL and SUSE, `postgresql`, `mariadb` and `mysql` are
+  only clients; the server package replaces them.
+- **First-time setup.** `postgresql-setup --initdb` on EL, `initdb` on Arch,
+  before the service starts.
+- **Command-line tools** (podman, git, ansible, gcc and others) are never a
+  service to check.
+- An unknown package name gets candidates from its stem: `podman-engine`
+  offers `podman`.
+
+Rocky Linux 10 and AlmaLinux 10 need a processor with AVX2 (x86-64-v3); the
+Dev host does not have it, so the 9 releases were tested.
 
 How the build reaches the VM:
 
@@ -126,6 +159,8 @@ software installation.
 ## Limits
 
 - One request installs at most 4 packages, 3 services and checks 3 ports.
+- Each administrator can approve 10 builds per UTC day (09:00 JST reset). The
+  limit stopped the distribution series on 2026-12-15; it is not raised for tests.
 - A port is a hard check only when the request names it; a port guessed by the
   SLM is reported but does not fail the build.
 - Reading a request takes about 10 seconds; the first request after a restart

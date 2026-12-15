@@ -3,6 +3,7 @@
 import http.server
 import importlib.util
 import json
+import re
 from pathlib import Path
 import sys
 import tempfile
@@ -266,6 +267,13 @@ class Agent(unittest.TestCase):
         config = json.loads(agent.cloud_config(server, agent.software(server), 'k', 'P', 'p', [], None).split('\n', 1)[1])
         self.assertEqual(config['runcmd'][0], ['sh', '-c', 'postgresql-setup --initdb'])
         self.assertEqual((config['hostname'], config['fqdn']), ('web-01', 'web-01'))
+
+    def test_windows_account_description_fits_the_48_character_limit(self):
+        spec = {**SPEC, 'software': {**SPEC['software'], 'family': 'windows', 'packages': ['web-server'], 'services': ['w3svc']}}
+        script = agent.cloud_config(spec, agent.software(spec), 'k', 'P', 'p', [], None)
+        for description in re.findall(r"-Description '([^']*)'", script):
+            self.assertLessEqual(len(description), 48)
+        self.assertIn("-Description '", script)
 
     def test_alpine_build_account_is_not_locked_for_sshd(self):
         for family, expected in (('alpine', (False, '*')), ('debian', (True, None))):
