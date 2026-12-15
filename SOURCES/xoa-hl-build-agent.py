@@ -67,6 +67,13 @@ FAMILIES = set(PACKAGES) | {'windows'}
 
 # Windows: cloudbase-init runs this PowerShell user-data; features stand in for packages.
 # Every inserted value is validated first: names by NAME, ports as integers, keys by SSH_KEY, address as IPv4.
+# Client Windows has optional features, not server features: fixed names for the common ones.
+WINDOWS_ALIAS = r'''function Resolve-Feature($p) {
+  if (Get-Command Install-WindowsFeature -ErrorAction SilentlyContinue) { return $p }
+  switch ($p) { 'web-server' { 'IIS-WebServerRole' } 'telnet-client' { 'TelnetClient' } default { $p } }
+}
+'''
+
 WINDOWS_USER_DATA = r'''#ps1_sysnative
 # XOA-HL assistant build: build account, pinned SSH host key, features and services.
 $ErrorActionPreference = 'Continue'
@@ -75,6 +82,7 @@ New-Item -ItemType Directory -Force -Path $d | Out-Null
 Set-Content -Path "$d\status.txt" -Value 'running'
 if (-not (Test-Path "$d\services.base")) { Get-Service | ForEach-Object { $_.Name.ToLower() } | Sort-Object | Set-Content -Path "$d\services.base" }
 $errors = @()
+__ALIAS__
 __HELLO__
 if (-not (Get-LocalUser -Name 'xoa-hl-build' -ErrorAction SilentlyContinue)) {
   $secret = ConvertTo-SecureString ([guid]::NewGuid().ToString() + 'Aa1!') -AsPlainText -Force
@@ -109,7 +117,7 @@ if ($features.Count -gt 0) {
     $result = Install-WindowsFeature -Name $features -IncludeManagementTools
     if (-not $result.Success) { $errors += 'features not installed: ' + ($features -join ', ') }
   } else {
-    foreach ($f in $features) { try { Enable-WindowsOptionalFeature -Online -FeatureName $f -All -NoRestart -ErrorAction Stop | Out-Null } catch { $errors += "feature $f not installed" } }
+    foreach ($f in $features) { try { Enable-WindowsOptionalFeature -Online -FeatureName (Resolve-Feature $f) -All -NoRestart -ErrorAction Stop | Out-Null } catch { $errors += "feature $f not installed" } }
   }
 }
 foreach ($s in __SERVICES__) { try { Set-Service -Name $s -StartupType Automatic -ErrorAction Stop; Start-Service -Name $s -ErrorAction Stop } catch { $errors += "service $s not started" } }
@@ -134,10 +142,11 @@ if (-not $status -or $wanted -ne $env:COMPUTERNAME) { $status = 'running' }
 Get-Content "$d\errors.txt" | Select-Object -First 5 | ForEach-Object { "@@cloudlog $_" }
 "@@hostname $($env:COMPUTERNAME.ToLower())"
 $server = [bool](Get-Command Get-WindowsFeature)
-function Test-Feature($p) { if ($server) { (Get-WindowsFeature -Name $p).Installed } else { (Get-WindowsOptionalFeature -Online -FeatureName $p).State -eq 'Enabled' } }
+__ALIAS__
+function Test-Feature($p) { if ($server) { (Get-WindowsFeature -Name $p).Installed } else { (Get-WindowsOptionalFeature -Online -FeatureName (Resolve-Feature $p)).State -eq 'Enabled' } }
 function Find-Feature($p) {
   if ($server) { Get-WindowsFeature | Where-Object { $_.Name -like "*$p*" -or $_.DisplayName -like "*$p*" } | ForEach-Object { $_.Name.ToLower() } }
-  else { Get-WindowsOptionalFeature -Online | Where-Object { $_.FeatureName -like "*$p*" } | ForEach-Object { $_.FeatureName.ToLower() } }
+  else { $q = $p -replace '-', ''; Get-WindowsOptionalFeature -Online | Where-Object { ($_.FeatureName -replace '-', '') -like "*$q*" } | ForEach-Object { $_.FeatureName.ToLower() } }
 }
 foreach ($p in __FEATURES__) { if (Test-Feature $p) { "@@pkg $p ok" } else { "@@pkg $p missing"; "@@alt $p " + ((Find-Feature $p | Sort-Object Length | Select-Object -First 40) -join ' ') } }
 foreach ($s in __SERVICES__) { $v = Get-Service -Name $s; "@@svc $s " + $(if ($v.Status -eq 'Running') { 'active' } else { 'inactive' }) }
@@ -152,9 +161,10 @@ $cs = Get-CimInstance Win32_ComputerSystem
 exit 0
 '''
 WINDOWS_STEPS = {
-    'install': r'''$features = __FEATURES__
+    'install': r'''__ALIAS__
+$features = __FEATURES__
 if (Get-Command Install-WindowsFeature -ErrorAction SilentlyContinue) { $ok = (Install-WindowsFeature -Name $features -IncludeManagementTools).Success }
-else { $ok = $true; foreach ($f in $features) { try { Enable-WindowsOptionalFeature -Online -FeatureName $f -All -NoRestart -ErrorAction Stop | Out-Null } catch { $ok = $false } } }
+else { $ok = $true; foreach ($f in $features) { try { Enable-WindowsOptionalFeature -Online -FeatureName (Resolve-Feature $f) -All -NoRestart -ErrorAction Stop | Out-Null } catch { $ok = $false } } }
 foreach ($s in __SERVICES__) { Set-Service -Name $s -StartupType Automatic -ErrorAction SilentlyContinue; Start-Service -Name $s -ErrorAction SilentlyContinue }
 if ($ok) { exit 0 } else { 'feature install failed'; exit 1 }
 ''',
@@ -180,7 +190,7 @@ def ps_values(values):
 
 
 def windows_script(template, sw, services=None, features=None):
-    return (template.replace('__FEATURES__', ps_values(sw['packages'] if features is None else features))
+    return (template.replace('__ALIAS__', WINDOWS_ALIAS).replace('__FEATURES__', ps_values(sw['packages'] if features is None else features))
             .replace('__SERVICES__', ps_values(sw['services'] if services is None else services))
             .replace('__PORTS__', ps_values(sw['ports'])))
 

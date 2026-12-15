@@ -100,6 +100,24 @@ How the build reaches the VM:
   appliance and passed in the user-data, so it is pinned from the first
   connection.
 
+## Windows templates
+
+A Windows template needs, before sysprep: the XCP-ng PV drivers, OpenSSH Server
+and cloudbase-init with the NoCloud config drive service. The build then works
+like the Linux one:
+
+- The user-data is PowerShell (`#ps1_sysnative`). It creates the build account,
+  writes the keys to `administrators_authorized_keys`, installs the pinned host
+  key, adds the Windows features, starts the services, opens the firewall ports
+  and renames the computer (15 characters at most).
+- Checks and repairs run in PowerShell over SSH. Windows features stand in for
+  packages (`web-server` for IIS).
+- Set `has-vendor-device=false` on the VM before Windows first boots.
+  Otherwise Windows Update installs XenServer drivers through that device, and
+  the XCP-ng PV driver installer refuses to run (error 1603).
+- Feature queries take about a minute on a busy VM, so Windows checks get
+  240 seconds.
+
 ## Measured on the Dev lab (2026-12-14)
 
 Appliance: 4 vCPU (AVX, no AVX2), 4 GiB RAM.

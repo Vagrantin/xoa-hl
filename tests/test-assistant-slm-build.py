@@ -268,6 +268,14 @@ class Agent(unittest.TestCase):
         self.assertEqual(config['runcmd'][0], ['sh', '-c', 'postgresql-setup --initdb'])
         self.assertEqual((config['hostname'], config['fqdn']), ('web-01', 'web-01'))
 
+    def test_client_windows_resolves_server_feature_names(self):
+        sw = {'family': 'windows', 'packages': ['web-server'], 'services': ['w3svc'], 'ports': [80], 'hard_ports': []}
+        for template in (agent.WINDOWS_CHECK, agent.WINDOWS_STEPS['install'], agent.WINDOWS_USER_DATA):
+            script = agent.windows_script(template, sw)
+            self.assertNotIn('__ALIAS__', script)
+            self.assertIn("'web-server' { 'IIS-WebServerRole' }", script)
+            self.assertIn('Resolve-Feature', script)
+
     def test_windows_account_description_fits_the_48_character_limit(self):
         spec = {**SPEC, 'software': {**SPEC['software'], 'family': 'windows', 'packages': ['web-server'], 'services': ['w3svc']}}
         script = agent.cloud_config(spec, agent.software(spec), 'k', 'P', 'p', [], None)
