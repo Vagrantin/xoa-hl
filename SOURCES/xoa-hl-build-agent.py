@@ -144,7 +144,7 @@ foreach ($s in __SERVICES__) { $v = Get-Service -Name $s; "@@svc $s " + $(if ($v
 $base = Get-Content "$d\services.base"
 Get-Service | ForEach-Object { $_.Name.ToLower() } | Where-Object { $base -notcontains $_ } | Select-Object -First 10 | ForEach-Object { "@@newunit $_" }
 foreach ($s in __SERVICES__) { Get-Service -Name "*$s*" | Select-Object -First 3 | ForEach-Object { "@@unit $s $($_.Name.ToLower())" } }
-foreach ($port in __PORTS__) { if (Get-NetTCPConnection -State Listen -LocalPort $port) { "@@port $port ok" } else { "@@port $port closed" } }
+foreach ($port in __PORTS__) { if (Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue) { "@@port $port ok" } else { "@@port $port closed" } }
 "@@disk $((Get-Disk -Number (Get-Partition -DriveLetter C).DiskNumber).Size) $((Get-Partition -DriveLetter C).Size)"
 $cs = Get-CimInstance Win32_ComputerSystem
 "@@mem $([math]::Round($cs.TotalPhysicalMemory / 1KB))"
@@ -446,7 +446,9 @@ def probe(message):
         return {'phase': 'no_address'}
     if not port_open(ip, 22):
         return {'phase': 'no_ssh', 'ip': ip, 'source': source}
-    code, out, err = ssh(folder, ip, check_script(sw), 90, sw['family'] == 'windows')
+    windows = sw['family'] == 'windows'
+    # Windows feature queries take about a minute on a busy machine.
+    code, out, err = ssh(folder, ip, check_script(sw), 240 if windows else 90, windows)
     if code != 0 and '@@cloud' not in out:
         return {'phase': 'no_login', 'ip': ip, 'source': source, 'detail': err.strip()[:200]}
     checks, cloud = evaluate(spec, sw, out, message.get('repaired') is True)
@@ -600,7 +602,7 @@ def finish(message):
         # An expired, locked account cannot log in again, even with a key.
         sw = software(message['spec'])
         if sw['family'] == 'windows':
-            code, _, _ = ssh(folder, ip, WINDOWS_STEPS['finish'], 60, True)
+            code, _, _ = ssh(folder, ip, WINDOWS_STEPS['finish'], 180, True)
         else:
             code, _, _ = ssh(folder, ip, 'rm -f ~/.ssh/authorized_keys && %s\n' % (init(sw)['lock'] % BUILD_USER), 60)
         revoked = code == 0
