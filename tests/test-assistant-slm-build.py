@@ -251,6 +251,20 @@ class Agent(unittest.TestCase):
         self.assertTrue(all(c['ok'] for c in checks), checks)
         self.assertNotIn('__', agent.windows_script(agent.WINDOWS_STEPS['install'], sw, features=['web-server']))
 
+    def test_missing_service_offers_server_packages_and_fixed_setup(self):
+        el = {**SPEC, 'software': {'family': 'rhel', 'packages': ['postgresql'], 'services': ['postgresql'], 'ports': [5432], 'hard_ports': []}}
+        sw = agent.software(el)
+        output = '@@cloud error\n@@pkg postgresql ok\n@@svc postgresql inactive\n@@svcalt postgresql postgresql-server postgresql postgresql-contrib\n'
+        checks, _ = agent.evaluate(el, sw, output)
+        service = next(c for c in checks if c['check'] == 'service postgresql')
+        self.assertIn('postgresql-server', service['packages'])
+        self.assertEqual(agent.choices([service], [])['packages'][:1], ['postgresql'])
+        self.assertIn('postgresql-server', agent.choices([service], [])['packages'])
+        server = {**el, 'software': {**el['software'], 'packages': ['postgresql-server']}}
+        config = json.loads(agent.cloud_config(server, agent.software(server), 'k', 'P', 'p', [], None).split('\n', 1)[1])
+        self.assertEqual(config['runcmd'][0], ['sh', '-c', 'postgresql-setup --initdb'])
+        self.assertEqual((config['hostname'], config['fqdn']), ('web-01', 'web-01'))
+
     def test_cloud_init_error_is_soft_only_after_a_repair(self):
         output = '\n'.join(['@@cloud error', '@@hostname web-01', '@@pkg nginx ok', '@@svc nginx active', '@@port 80 ok',
                             '@@disk %d' % (10 * GIB), '@@mem 2000000', '@@cpus 2'])

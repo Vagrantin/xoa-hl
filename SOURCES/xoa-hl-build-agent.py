@@ -57,6 +57,9 @@ OPENRC = {'state': 'if rc-service "$s" status >/dev/null 2>&1; then echo active;
           'reboot': 'sudo reboot', 'poweroff': 'sudo poweroff', 'lock': 'sudo passwd -l %s',
           'runcmd': lambda name: [['rc-update', 'add', name, 'default'], ['rc-service', name, 'start']]}
 INIT = {'alpine': OPENRC}
+# Fixed first-time setup some server packages need before their service can start. Never from a model.
+SETUP = {('rhel', 'postgresql-server'): 'postgresql-setup --initdb',
+         ('arch', 'postgresql'): "su - postgres -c 'initdb -D /var/lib/postgres/data'"}
 FAMILIES = set(PACKAGES) | {'windows'}
 
 # Windows: cloudbase-init runs this PowerShell user-data; features stand in for packages.
@@ -242,7 +245,8 @@ def cloud_config(spec, sw, build_key, host_private, host_public, admin_keys, app
     hello = ('(for i in $(seq 1 90); do ping -c1 -W1 %s || bash -c ": </dev/tcp/%s/443"; sleep 10; done) >/dev/null 2>&1 &'
              % (appliance, appliance))
     config = {
-        'hostname': spec['name'], 'preserve_hostname': False, 'ssh_deletekeys': True,
+        # EL cloud-init prefers the FQDN, which would otherwise come from metadata ("localhost").
+        'hostname': spec['name'], 'fqdn': spec['name'], 'preserve_hostname': False, 'ssh_deletekeys': True,
         'ssh_keys': {'ed25519_private': host_private, 'ed25519_public': host_public},
         'users': ['default', {'name': BUILD_USER, 'gecos': 'XOA-HL assistant build account, removed after the build',
                               'sudo': 'ALL=(ALL) NOPASSWD:ALL', 'shell': '/bin/sh', 'lock_passwd': True,
@@ -250,7 +254,8 @@ def cloud_config(spec, sw, build_key, host_private, host_public, admin_keys, app
         # Alpine cloud images lack sudo, which the build account needs.
         'package_update': bool(sw['packages']) or sw['family'] == 'alpine',
         'packages': sw['packages'] + (['sudo'] if sw['family'] == 'alpine' else []),
-        'runcmd': [command for service in sw['services'] for command in init(sw)['runcmd'](service)],
+        'runcmd': [['sh', '-c', SETUP[(sw['family'], p)]] for p in sw['packages'] if (sw['family'], p) in SETUP]
+                  + [command for service in sw['services'] for command in init(sw)['runcmd'](service)],
     }
     if admin_keys:
         config['ssh_authorized_keys'] = admin_keys
@@ -332,8 +337,9 @@ def check_script(sw):
     has, alt, units = PACKAGES[sw['family']]['has'], PACKAGES[sw['family']]['alt'], init(sw)['units']
     return '\n'.join([
         'export LC_ALL=C',
-        'echo "@@cloud $(cloud-init status 2>/dev/null | sed -n \'s/^status: //p\')"',
-        'cloud-init status --long 2>/dev/null | grep -iE "error|recoverable" | head -5 | sed "s/^/@@cloudlog /"',
+        # EL keeps cloud-init runtime files root-only.
+        'echo "@@cloud $({ sudo -n cloud-init status 2>/dev/null || cloud-init status 2>/dev/null; } | sed -n \'s/^status: //p\')"',
+        '{ sudo -n cloud-init status --long 2>/dev/null || cloud-init status --long 2>/dev/null; } | grep -iE "error|recoverable" | head -5 | sed "s/^/@@cloudlog /"',
         'grep -iE "^(E:|Error|No match|Unable to locate|Failed)" /var/log/cloud-init-output.log 2>/dev/null | tail -5 | sed "s/^/@@installlog /"',
         'echo "@@hostname $(hostname)"',
         'for p in %s; do if %s; then echo "@@pkg $p ok"; else echo "@@pkg $p missing"; echo "@@alt $p $(%s | awk \'{print length($0), $0}\' | sort -n | cut -d" " -f2 | head -40 | tr "\\n" " ")"; fi; done'
@@ -341,6 +347,9 @@ def check_script(sw):
         'for s in %s; do echo "@@svc $s $(%s)"; done' % (q(sw['services']), init(sw)['state']),
         '{ %s; } | sort | comm -13 %s - 2>/dev/null | grep -v "@" | head -10 | sed "s/^/@@newunit /"' % (units, UNITS_BASE),
         'for s in %s; do { %s; } | grep -i "$s" | head -3 | sed "s/^/@@unit $s /"; done' % (q(sw['services']), units),
+        # A service without any unit usually means its server package is missing: list packages named after it.
+        'for p in %s; do { %s; } | grep -qi "$p" || echo "@@svcalt $p $(%s | awk \'{print length($0), $0}\' | sort -n | cut -d" " -f2 | head -40 | tr "\\n" " ")"; done'
+        % (q(sw['services']), units, alt),
         # ss on most systems, busybox netstat on Alpine; column 4 is the local address in both.
         'for port in %s; do if { ss -Hltn 2>/dev/null || netstat -ltn 2>/dev/null; } | awk \'{print $4}\' | grep -qE "[:.]$port$"; '
         'then echo "@@port $port ok"; else echo "@@port $port closed"; fi; done' % ' '.join(str(p) for p in sw['ports']),
@@ -387,6 +396,7 @@ def evaluate(spec, sw, output, repaired=False):
         units.setdefault(service, []).append(unit)
     active = dict(item.split(' ', 1) for item in get('svc') if ' ' in item)
     plain = lambda unit: re.sub(r'\.service$', '', unit.strip())
+    providers = {item.split(' ', 1)[0]: ranked(item.split(' ', 1)[0], item.split()[1:]) for item in get('svcalt')}
     added = [plain(unit) for unit in get('newunit')]
     for service in sw['services']:
         state = active.get(service, 'unknown').strip() or 'unknown'
@@ -395,6 +405,9 @@ def evaluate(spec, sw, output, repaired=False):
         add('service ' + service, state == 'active', '' if state == 'active' else 'state %s; services available: %s' % (state, ', '.join(choices) or 'none found'))
         if state != 'active':
             checks[-1]['candidates'] = choices
+            if service in providers:
+                checks[-1]['packages'] = providers[service]
+                checks[-1]['detail'] += '; packages that may provide it: ' + (', '.join(providers[service]) or 'none found')
     listening = dict(item.split(' ', 1) for item in get('port') if ' ' in item)
     for port in sw['ports']:
         ok = listening.get(str(port)) == 'ok'
@@ -487,9 +500,10 @@ def guard(laya_config, request, text):
 def choices(failures, history):
     """Names the model may use: what the VM reported, minus package sets that already failed."""
     tried = {name for h in history if h.get('action') == 'install_packages' and h.get('ok') is False for name in h.get('packages') or []}
-    pick = lambda kind: [name for f in failures if f['check'].startswith(kind + ' ') for name in f.get('candidates') or []
-                         if NAME.fullmatch(name) and name not in tried]
-    return {'packages': list(dict.fromkeys(pick('package')))[:12], 'services': list(dict.fromkeys(pick('service')))[:12]}
+    pick = lambda kind, field: [name for f in failures if f['check'].startswith(kind + ' ') for name in f.get(field) or []
+                                if NAME.fullmatch(name) and name not in tried]
+    packages = pick('package', 'candidates') + pick('service', 'packages')
+    return {'packages': list(dict.fromkeys(packages))[:12], 'services': list(dict.fromkeys(pick('service', 'candidates')))[:12]}
 
 
 def plan(message):
@@ -534,6 +548,7 @@ def apply(message):
     if step['action'] == 'install_packages':
         packages = names(step['packages'], 4)
         install = PACKAGES[sw['family']]['install'] % q(packages)
+        install += ''.join(' && sudo sh -c %s' % shlex.quote(SETUP[(sw['family'], p)]) for p in packages if (sw['family'], p) in SETUP)
         # The step succeeds on the install alone; the service checks judge the services afterwards.
         script = install + '\nrc=$?\n' + ('%s || true\n' % (init(sw)['enable'] % q(sw['services'])) if sw['services'] else '') + 'exit $rc\n'
         timeout = 900
