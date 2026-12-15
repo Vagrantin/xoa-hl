@@ -207,11 +207,21 @@ class OperatingSystemGuard(unittest.TestCase):
             self.assertNotIn('spec', result)
 
     def test_named_os_without_template_is_refused_not_replaced(self):
-        for request, label in [('Create an Ubuntu 24.04 server', 'Ubuntu'), ('Create a Windows Server 2022 VM with IIS', 'Windows')]:
+        for request, label in [('Create an Ubuntu 24.04 server', 'Ubuntu'), ('Create a Windows Server 2022 VM with IIS', 'Windows Server')]:
             result = plan(request, self.CREATE)
             self.assertEqual(result['kind'], 'refusal', request)
             self.assertIn('no %s template' % label, result['text'])
         self.assertIn('pas de modèle Ubuntu', plan('Crée un serveur Ubuntu', self.CREATE, locale='fr')['text'])
+
+    def test_no_version_and_several_templates_of_that_os_asks(self):
+        windows = lambda name, text: {'id': name, 'name': name, 'description': text, 'eligible_hosts': ['h1'],
+                                      'disks': [{'userdevice': '0', 'size_bytes': 32 * GIB, 'sr_id': 'sr-local'}], 'vcpus': 2, 'memory_mb': 2048}
+        snapshot = inventory(templates=[windows('windows-server-2022', 'Windows Server 2022 Core'),
+                                        windows('windows-server-2025', 'Windows Server 2025 Desktop'), windows('windows-11', 'Windows 11')])
+        result = plan('Create a Windows Server VM with IIS', self.CREATE, snapshot=snapshot)
+        self.assertEqual((result['kind'], result['options']), ('clarify', ['windows-11', 'windows-server-2022', 'windows-server-2025']))
+        self.assertIn('Which Windows Server template', result['text'])
+        self.assertEqual(plan('Create a windows-server-2025 VM with IIS', self.CREATE, snapshot=snapshot)['spec']['template'], 'windows-server-2025')
 
     def test_missing_version_offers_the_same_os_only(self):
         result = plan('Create a Debian 13 VM', self.CREATE)
@@ -230,7 +240,7 @@ class OperatingSystemGuard(unittest.TestCase):
         self.assertEqual((result['kind'], result['decisions']['rule']), ('refusal', 'os_not_allowed'))
 
     def test_detection(self):
-        self.assertEqual(engine.os_of('windows server 2022 with iis'), ('windows', 'Windows', '2022'))
+        self.assertEqual(engine.os_of('windows server 2022 with iis'), ('windows', 'Windows Server', '2022'))
         self.assertEqual(engine.os_of('ubuntu server with 4 gb ram'), ('ubuntu', 'Ubuntu', None))
         self.assertEqual(engine.os_of('an arch vm with nginx'), ('arch', 'Arch Linux', None))
         self.assertIsNone(engine.os_of('a web server with nginx'))

@@ -143,6 +143,7 @@ TEXT = {
         'template_os': 'template {value}, the {os} template',
         'arch_refusal': 'I cannot build that: XCP-ng runs x86-64 (64-bit Intel or AMD) virtual machines only, and this request is for {arch} processors. Templates I can use: {names}.',
         'os_missing': 'I cannot build that: there is no {os} template in this pool. Templates I can use: {names}. An administrator can first add a template for {os}.',
+        'os_choose': 'Which {os} template should I use? Available: {names}. Name one in your next message.',
         'os_version_missing': 'There is no {os} {version} template. {os} templates I can use: {names}. Name one of them, or ask an administrator to add {os} {version}.',
         'os_not_allowed': 'I cannot build {os}: its licence allows it only on Apple hardware, not as a virtual machine on XCP-ng.',
         'software': 'install {packages}',
@@ -189,6 +190,7 @@ TEXT = {
         'template_os': 'modèle {value}, le modèle {os}',
         'arch_refusal': "Je ne peux pas la créer : XCP-ng n'exécute que des machines virtuelles x86-64 (Intel ou AMD 64 bits), et cette demande exige un processeur {arch}. Modèles utilisables : {names}.",
         'os_missing': "Je ne peux pas la créer : il n'y a pas de modèle {os} dans ce pool. Modèles utilisables : {names}. Un administrateur peut d'abord ajouter un modèle {os}.",
+        'os_choose': 'Quel modèle {os} utiliser ? Disponibles : {names}. Citez-le dans votre prochain message.',
         'os_version_missing': "Il n'y a pas de modèle {os} {version}. Modèles {os} utilisables : {names}. Nommez-en un, ou demandez à un administrateur d'ajouter {os} {version}.",
         'os_not_allowed': "Je ne peux pas créer {os} : sa licence ne l'autorise que sur du matériel Apple, pas en machine virtuelle sur XCP-ng.",
         'software': 'installer {packages}',
@@ -235,6 +237,7 @@ TEXT = {
         'template_os': 'テンプレート {value}（{os} のテンプレート）',
         'arch_refusal': '作成できません。XCP-ng で動かせるのは x86-64（64 ビットの Intel または AMD）の仮想マシンだけで、このご依頼には {arch} プロセッサーが必要です。使えるテンプレート: {names}。',
         'os_missing': '作成できません。このプールには {os} のテンプレートがありません。使えるテンプレート: {names}。先に管理者が {os} のテンプレートを追加できます。',
+        'os_choose': 'どの {os} テンプレートを使いますか？候補: {names}。次のメッセージでテンプレート名を指定してください。',
         'os_version_missing': '{os} {version} のテンプレートはありません。使える {os} のテンプレート: {names}。どれかを指定するか、{os} {version} の追加を管理者に依頼してください。',
         'os_not_allowed': '{os} は作成できません。ライセンスで Apple 製ハードウェア上でのみ許可されており、XCP-ng の仮想マシンとしては使えません。',
         'software': '{packages} をインストール',
@@ -368,6 +371,8 @@ def os_of(text):
         match = re.search(pattern, text)
         if match:
             after = re.match(r'[\s-]*(?:server|linux|leap|enterprise)?[\s-]*(\d+(?:[.,]\d+)?)(?![\d.,]*\s*(?:gib|gb|go|g|cpu|vcpu|core|ram))', text[match.end():])
+            if key == 'windows' and re.match(r'[\s-]*server', text[match.end():]):
+                label = 'Windows Server'
             hits.append((match.start(), key, label, after.group(1).replace(',', '.') if after else None))
     return min(hits)[1:] if hits else None
 
@@ -584,6 +589,12 @@ def plan(message, laya_factory=Laya):
             return {'kind': 'refusal', 'decisions': {'rule': 'os_missing', 'os': key},
                     'text': words['os_missing'].format(os=label, names=listing(templates))}
         exact = [t for t in same if has_version(t, version)] if version else same
+        # No version and several templates of that OS: ask, unless the words single one out.
+        if not version and len(same) > 1:
+            names = {t['name']: t for t in same}
+            if not (mentioned(answer, names) or mentioned(text, names) or keyword_template(answer, same)[0] or keyword_template(text, same)[0]):
+                return {'kind': 'clarify', 'options': sorted(names), 'decisions': {'rule': 'os_version_choice', 'os': key},
+                        'text': words['os_choose'].format(os=label, names=listing(same))}
         if not exact:
             return {'kind': 'clarify', 'options': sorted(t['name'] for t in same), 'decisions': {'rule': 'os_version_missing', 'os': key},
                     'text': words['os_version_missing'].format(os=label, version=version, names=listing(same))}
