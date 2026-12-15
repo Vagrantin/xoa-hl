@@ -267,6 +267,13 @@ class Agent(unittest.TestCase):
         self.assertEqual(config['runcmd'][0], ['sh', '-c', 'postgresql-setup --initdb'])
         self.assertEqual((config['hostname'], config['fqdn']), ('web-01', 'web-01'))
 
+    def test_alpine_build_account_is_not_locked_for_sshd(self):
+        for family, expected in (('alpine', (False, '*')), ('debian', (True, None))):
+            spec = {**SPEC, 'software': {**SPEC['software'], 'family': family}}
+            config = json.loads(agent.cloud_config(spec, agent.software(spec), 'k', 'P', 'p', [], None).split('\n', 1)[1])
+            user = config['users'][1]
+            self.assertEqual((user['lock_passwd'], user.get('hashed_passwd')), expected)
+
     def test_unknown_package_falls_back_to_its_stem(self):
         sw = agent.software({**SPEC, 'software': {'family': 'rhel', 'packages': ['podman-engine'], 'services': [], 'ports': [], 'hard_ports': []}})
         line = next(l for l in agent.check_script(sw).splitlines() if '@@alt' in l)

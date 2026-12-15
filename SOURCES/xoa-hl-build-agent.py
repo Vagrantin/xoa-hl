@@ -254,8 +254,9 @@ def cloud_config(spec, sw, build_key, host_private, host_public, admin_keys, app
         'hostname': spec['name'], 'fqdn': spec['name'], 'preserve_hostname': False, 'ssh_deletekeys': True,
         'ssh_keys': {'ed25519_private': host_private, 'ed25519_public': host_public},
         'users': ['default', {'name': BUILD_USER, 'gecos': 'XOA-HL assistant build account, removed after the build',
-                              'sudo': 'ALL=(ALL) NOPASSWD:ALL', 'shell': '/bin/sh', 'lock_passwd': True,
-                              'ssh_authorized_keys': [build_key]}],
+                              'sudo': 'ALL=(ALL) NOPASSWD:ALL', 'shell': '/bin/sh', 'ssh_authorized_keys': [build_key],
+                              # Alpine sshd has no PAM and refuses "!" (locked) accounts; "*" still allows no password.
+                              **({'lock_passwd': False, 'hashed_passwd': '*'} if sw['family'] == 'alpine' else {'lock_passwd': True})}],
         # Alpine cloud images lack sudo, which the build account needs.
         'package_update': bool(sw['packages']) or sw['family'] == 'alpine',
         'packages': sw['packages'] + (['sudo'] if sw['family'] == 'alpine' else []),
