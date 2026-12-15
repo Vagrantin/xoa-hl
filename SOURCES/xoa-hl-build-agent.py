@@ -57,7 +57,133 @@ OPENRC = {'state': 'if rc-service "$s" status >/dev/null 2>&1; then echo active;
           'reboot': 'sudo reboot', 'poweroff': 'sudo poweroff', 'lock': 'sudo passwd -l %s',
           'runcmd': lambda name: [['rc-update', 'add', name, 'default'], ['rc-service', name, 'start']]}
 INIT = {'alpine': OPENRC}
-FAMILIES = set(PACKAGES)
+FAMILIES = set(PACKAGES) | {'windows'}
+
+# Windows: cloudbase-init runs this PowerShell user-data; features stand in for packages.
+# Every inserted value is validated first: names by NAME, ports as integers, keys by SSH_KEY, address as IPv4.
+WINDOWS_USER_DATA = r'''#ps1_sysnative
+# XOA-HL assistant build: build account, pinned SSH host key, features and services.
+$ErrorActionPreference = 'Continue'
+$d = 'C:\ProgramData\xoa-hl'
+New-Item -ItemType Directory -Force -Path $d | Out-Null
+Set-Content -Path "$d\status.txt" -Value 'running'
+if (-not (Test-Path "$d\services.base")) { Get-Service | ForEach-Object { $_.Name.ToLower() } | Sort-Object | Set-Content -Path "$d\services.base" }
+$errors = @()
+__HELLO__
+if (-not (Get-LocalUser -Name 'xoa-hl-build' -ErrorAction SilentlyContinue)) {
+  $secret = ConvertTo-SecureString ([guid]::NewGuid().ToString() + 'Aa1!') -AsPlainText -Force
+  New-LocalUser -Name 'xoa-hl-build' -Password $secret -PasswordNeverExpires -Description 'XOA-HL assistant build account, disabled after the build' | Out-Null
+  Add-LocalGroupMember -SID 'S-1-5-32-544' -Member 'xoa-hl-build'
+}
+function Write-Lf($path, $text) { [IO.File]::WriteAllText($path, (($text -replace "`r`n", "`n").Trim() + "`n")) }
+$ssh = "$env:ProgramData\ssh"
+New-Item -ItemType Directory -Force -Path $ssh | Out-Null
+Stop-Service sshd -ErrorAction SilentlyContinue
+Write-Lf "$ssh\administrators_authorized_keys" @'
+__KEYS__
+'@
+icacls "$ssh\administrators_authorized_keys" /inheritance:r /grant '*S-1-5-32-544:F' /grant '*S-1-5-18:F' | Out-Null
+Remove-Item "$ssh\ssh_host_*" -Force -ErrorAction SilentlyContinue
+Write-Lf "$ssh\ssh_host_ed25519_key" @'
+__HOST_PRIVATE__
+'@
+Write-Lf "$ssh\ssh_host_ed25519_key.pub" @'
+__HOST_PUBLIC__
+'@
+icacls "$ssh\ssh_host_ed25519_key" /inheritance:r /grant '*S-1-5-18:F' /grant '*S-1-5-32-544:F' | Out-Null
+Set-Service sshd -StartupType Automatic
+Start-Service sshd
+try { $max = (Get-PartitionSupportedSize -DriveLetter C).SizeMax; if ($max -gt (Get-Partition -DriveLetter C).Size) { Resize-Partition -DriveLetter C -Size $max } } catch { }
+$features = __FEATURES__
+if ($features.Count -gt 0) {
+  if (Get-Command Install-WindowsFeature -ErrorAction SilentlyContinue) {
+    $result = Install-WindowsFeature -Name $features -IncludeManagementTools
+    if (-not $result.Success) { $errors += 'features not installed: ' + ($features -join ', ') }
+  } else {
+    foreach ($f in $features) { try { Enable-WindowsOptionalFeature -Online -FeatureName $f -All -NoRestart -ErrorAction Stop | Out-Null } catch { $errors += "feature $f not installed" } }
+  }
+}
+foreach ($s in __SERVICES__) { try { Set-Service -Name $s -StartupType Automatic -ErrorAction Stop; Start-Service -Name $s -ErrorAction Stop } catch { $errors += "service $s not started" } }
+foreach ($port in __PORTS__) { New-NetFirewallRule -Name "xoa-hl-port-$port" -DisplayName "XOA-HL port $port" -Direction Inbound -Protocol TCP -LocalPort $port -Action Allow -ErrorAction SilentlyContinue | Out-Null }
+Set-Content -Path "$d\errors.txt" -Value $errors
+Set-Content -Path "$d\status.txt" -Value $(if ($errors.Count) { 'error' } else { 'done' })
+if ($env:COMPUTERNAME -ne '__HOST__') { Rename-Computer -NewName '__HOST__' -Force; exit 1001 }
+'''
+# Greet the appliance for 15 minutes at each boot, so its neighbour table maps this MAC to an address.
+WINDOWS_HELLO = r'''$hello = 'for ($i = 0; $i -lt 90; $i++) { Test-Connection -ComputerName __APPLIANCE__ -Count 1 -Quiet | Out-Null; Start-Sleep -Seconds 10 }'
+$encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($hello))
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -WindowStyle Hidden -EncodedCommand $encoded"
+Register-ScheduledTask -TaskName 'xoa-hl-hello' -Action $action -Trigger (New-ScheduledTaskTrigger -AtStartup) -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+Start-ScheduledTask -TaskName 'xoa-hl-hello'
+'''
+WINDOWS_CHECK = r'''$ErrorActionPreference = 'SilentlyContinue'
+$d = 'C:\ProgramData\xoa-hl'
+$status = Get-Content "$d\status.txt"
+$wanted = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\ComputerName\ComputerName').ComputerName
+if (-not $status -or $wanted -ne $env:COMPUTERNAME) { $status = 'running' }
+"@@cloud $status"
+Get-Content "$d\errors.txt" | Select-Object -First 5 | ForEach-Object { "@@cloudlog $_" }
+"@@hostname $($env:COMPUTERNAME.ToLower())"
+$server = [bool](Get-Command Get-WindowsFeature)
+function Test-Feature($p) { if ($server) { (Get-WindowsFeature -Name $p).Installed } else { (Get-WindowsOptionalFeature -Online -FeatureName $p).State -eq 'Enabled' } }
+function Find-Feature($p) {
+  if ($server) { Get-WindowsFeature | Where-Object { $_.Name -like "*$p*" -or $_.DisplayName -like "*$p*" } | ForEach-Object { $_.Name.ToLower() } }
+  else { Get-WindowsOptionalFeature -Online | Where-Object { $_.FeatureName -like "*$p*" } | ForEach-Object { $_.FeatureName.ToLower() } }
+}
+foreach ($p in __FEATURES__) { if (Test-Feature $p) { "@@pkg $p ok" } else { "@@pkg $p missing"; "@@alt $p " + ((Find-Feature $p | Sort-Object Length | Select-Object -First 40) -join ' ') } }
+foreach ($s in __SERVICES__) { $v = Get-Service -Name $s; "@@svc $s " + $(if ($v.Status -eq 'Running') { 'active' } else { 'inactive' }) }
+$base = Get-Content "$d\services.base"
+Get-Service | ForEach-Object { $_.Name.ToLower() } | Where-Object { $base -notcontains $_ } | Select-Object -First 10 | ForEach-Object { "@@newunit $_" }
+foreach ($s in __SERVICES__) { Get-Service -Name "*$s*" | Select-Object -First 3 | ForEach-Object { "@@unit $s $($_.Name.ToLower())" } }
+foreach ($port in __PORTS__) { if (Get-NetTCPConnection -State Listen -LocalPort $port) { "@@port $port ok" } else { "@@port $port closed" } }
+"@@disk $((Get-Disk -Number (Get-Partition -DriveLetter C).DiskNumber).Size) $((Get-Partition -DriveLetter C).Size)"
+$cs = Get-CimInstance Win32_ComputerSystem
+"@@mem $([math]::Round($cs.TotalPhysicalMemory / 1KB))"
+"@@cpus $($cs.NumberOfLogicalProcessors)"
+exit 0
+'''
+WINDOWS_STEPS = {
+    'install': r'''$features = __FEATURES__
+if (Get-Command Install-WindowsFeature -ErrorAction SilentlyContinue) { $ok = (Install-WindowsFeature -Name $features -IncludeManagementTools).Success }
+else { $ok = $true; foreach ($f in $features) { try { Enable-WindowsOptionalFeature -Online -FeatureName $f -All -NoRestart -ErrorAction Stop | Out-Null } catch { $ok = $false } } }
+foreach ($s in __SERVICES__) { Set-Service -Name $s -StartupType Automatic -ErrorAction SilentlyContinue; Start-Service -Name $s -ErrorAction SilentlyContinue }
+if ($ok) { exit 0 } else { 'feature install failed'; exit 1 }
+''',
+    'restart': r'''$ok = $true
+foreach ($s in __SERVICES__) { try { Set-Service -Name $s -StartupType Automatic -ErrorAction Stop; Restart-Service -Name $s -Force -ErrorAction Stop } catch { $ok = $false; "service $s: $_" } }
+if ($ok) { exit 0 } else { exit 1 }
+''',
+    'reboot': 'Restart-Computer -Force\n', 'poweroff': 'Stop-Computer -Force\n',
+    # Keep the administrators' keys, drop the build key, disable the build account.
+    'finish': r'''$f = "$env:ProgramData\ssh\administrators_authorized_keys"
+$keep = @(Get-Content $f | Where-Object { $_ -and $_ -notmatch ' xoa-hl-build$' })
+[IO.File]::WriteAllText($f, (($keep -join "`n") + "`n"))
+Disable-LocalUser -Name 'xoa-hl-build'
+exit 0
+''',
+}
+PS_REMOTE = 'powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "& ([ScriptBlock]::Create([Console]::In.ReadToEnd()))"'
+
+
+def ps_values(values):
+    # Only NAME-validated strings or integers reach this list.
+    return '@(%s)' % ', '.join(str(v) if type(v) is int else "'%s'" % v for v in values)
+
+
+def windows_script(template, sw, services=None, features=None):
+    return (template.replace('__FEATURES__', ps_values(sw['packages'] if features is None else features))
+            .replace('__SERVICES__', ps_values(sw['services'] if services is None else services))
+            .replace('__PORTS__', ps_values(sw['ports'])))
+
+
+def windows_name(spec):
+    return spec['name'][:15].rstrip('-')
+
+
+def windows_user_data(spec, sw, build_key, host_private, host_public, admin_keys, appliance):
+    hello = WINDOWS_HELLO.replace('__APPLIANCE__', appliance) if appliance else ''
+    return (windows_script(WINDOWS_USER_DATA, sw).replace('__HELLO__', hello).replace('__KEYS__', '\n'.join([build_key] + admin_keys))
+            .replace('__HOST_PRIVATE__', host_private.strip()).replace('__HOST_PUBLIC__', host_public).replace('__HOST__', windows_name(spec)))
 UNREACHABLE = ('no_address', 'no_ssh', 'no_login')
 MAX_INPUT = 1024 * 1024
 SSH_KEY = re.compile(r'^(ssh-ed25519|ecdsa-sha2-nistp256|ecdsa-sha2-nistp384|ssh-rsa) [A-Za-z0-9+/=]{16,4096}( [^\x00-\x1f]{0,128})?$')
@@ -110,6 +236,8 @@ def keygen(path, comment):
 
 def cloud_config(spec, sw, build_key, host_private, host_public, admin_keys, appliance):
     """User-data as JSON, which YAML parsers read as flow style: no quoting surprises."""
+    if sw['family'] == 'windows':
+        return windows_user_data(spec, sw, build_key, host_private, host_public, admin_keys, appliance)
     # Greet the appliance for about 15 minutes after each boot, so its neighbour table maps this MAC to an address.
     hello = ('(for i in $(seq 1 90); do ping -c1 -W1 %s || bash -c ": </dev/tcp/%s/443"; sleep 10; done) >/dev/null 2>&1 &'
              % (appliance, appliance))
@@ -171,12 +299,12 @@ def address(message):
     return None, None
 
 
-def ssh(folder, ip, script, timeout):
+def ssh(folder, ip, script, timeout, windows=False):
     """Run a fixed script as the build account. The host key is pinned at creation."""
     args = ['/usr/bin/ssh', '-F', '/dev/null', '-i', str(folder / 'client'), '-l', BUILD_USER,
             '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes', '-o', 'ConnectTimeout=8', '-o', 'ServerAliveInterval=15',
             '-o', 'StrictHostKeyChecking=yes', '-o', 'UserKnownHostsFile=' + str(folder / 'known_hosts'),
-            '-o', 'HostKeyAlias=vm', '-o', 'HostKeyAlgorithms=ssh-ed25519', '-o', 'LogLevel=ERROR', ip, 'sh -s']
+            '-o', 'HostKeyAlias=vm', '-o', 'HostKeyAlgorithms=ssh-ed25519', '-o', 'LogLevel=ERROR', ip, PS_REMOTE if windows else 'sh -s']
     try:
         result = subprocess.run(args, input=script.encode(), capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -197,6 +325,8 @@ def init(sw):
 
 
 def check_script(sw):
+    if sw['family'] == 'windows':
+        return windows_script(WINDOWS_CHECK, sw)
     q = lambda values: ' '.join(shlex.quote(v) for v in values)
     # Candidates are real names from the VM's repositories, so a repair picks an existing package.
     has, alt, units = PACKAGES[sw['family']]['has'], PACKAGES[sw['family']]['alt'], init(sw)['units']
@@ -214,7 +344,9 @@ def check_script(sw):
         # ss on most systems, busybox netstat on Alpine; column 4 is the local address in both.
         'for port in %s; do if { ss -Hltn 2>/dev/null || netstat -ltn 2>/dev/null; } | awk \'{print $4}\' | grep -qE "[:.]$port$"; '
         'then echo "@@port $port ok"; else echo "@@port $port closed"; fi; done' % ' '.join(str(p) for p in sw['ports']),
-        'echo "@@disk $(df -k / | awk \'NR==2 {printf "%.0f", $2 * 1024}\')"',
+        # Largest block device (the system disk; the config drive is tiny), then the root filesystem.
+        'echo "@@disk $(for b in /sys/block/xvd* /sys/block/sd* /sys/block/vd* /sys/block/nvme*; do [ -r $b/size ] && cat $b/size; done | sort -n | tail -1 | awk \'{printf "%.0f", $1 * 512}\') '
+        '$(df -k / | awk \'NR==2 {printf "%.0f", $2 * 1024}\')"',
         'echo "@@mem $(awk \'/MemTotal/ {print $2}\' /proc/meminfo)"',
         'echo "@@cpus $(nproc)"', ''])
 
@@ -237,7 +369,9 @@ def evaluate(spec, sw, output, repaired=False):
     soft = repaired and cloud == 'error'
     add('cloud-init', cloud == 'done', 'status ' + (cloud or 'unknown') + ('; ' + logs if logs else ''), hard=not soft)
     host = (get('hostname') or [''])[0].strip()
-    add('hostname', host.split('.')[0] == spec['name'], 'hostname ' + host)
+    # Windows computer names are at most 15 characters and case-insensitive.
+    expected = windows_name(spec) if sw['family'] == 'windows' else spec['name']
+    add('hostname', host.lower().split('.')[0] == expected, 'hostname ' + host)
     states = dict(item.split(' ', 1) for item in get('pkg') if ' ' in item)
     alternatives = {item.split(' ', 1)[0]: ranked(item.split(' ', 1)[0], item.split()[1:]) for item in get('alt')}
     for package in sw['packages']:
@@ -266,8 +400,10 @@ def evaluate(spec, sw, output, repaired=False):
         ok = listening.get(str(port)) == 'ok'
         add('port %d' % port, ok, '' if ok else 'not listening', hard=port in sw['hard_ports'])
     try:
-        disk = int((get('disk') or ['0'])[0]) / 1024 ** 3
-        add('disk', disk >= spec['disk_gb'] - 1, 'root filesystem %.1f GiB' % disk)
+        # The disk must have the planned size; the root filesystem is reported, as boot partitions vary.
+        sizes = [int(v) / 1024 ** 3 for v in ((get('disk') or ['0'])[0].split() + ['0'])[:2]]
+        disk, root = sizes[0] or sizes[1], sizes[1]
+        add('disk', disk >= spec['disk_gb'] - 0.5, 'disk %.1f GiB, root filesystem %.1f GiB' % (disk, root))
         add('vcpus', int((get('cpus') or ['0'])[0]) == spec['vcpus'], 'cpus ' + (get('cpus') or ['?'])[0])
         memory = int((get('mem') or ['0'])[0]) / 1024
         add('memory', memory >= spec['memory_mb'] * 0.8, 'memory %d MiB' % memory)
@@ -285,7 +421,7 @@ def probe(message):
         return {'phase': 'no_address'}
     if not port_open(ip, 22):
         return {'phase': 'no_ssh', 'ip': ip, 'source': source}
-    code, out, err = ssh(folder, ip, check_script(sw), 90)
+    code, out, err = ssh(folder, ip, check_script(sw), 90, sw['family'] == 'windows')
     if code != 0 and '@@cloud' not in out:
         return {'phase': 'no_login', 'ip': ip, 'source': source, 'detail': err.strip()[:200]}
     checks, cloud = evaluate(spec, sw, out, message.get('repaired') is True)
@@ -393,6 +529,8 @@ def apply(message):
     if not re.fullmatch(r'\d{1,3}(\.\d{1,3}){3}', ip or ''):
         raise ValueError('invalid address')
     q = lambda values: ' '.join(shlex.quote(v) for v in values)
+    if sw['family'] == 'windows':
+        return apply_windows(folder, ip, sw, step)
     if step['action'] == 'install_packages':
         packages = names(step['packages'], 4)
         install = PACKAGES[sw['family']]['install'] % q(packages)
@@ -413,6 +551,19 @@ def apply(message):
     return {'ok': code == 0 or step['action'] in ('reboot', 'poweroff'), 'detail': (err or out).strip()[-300:]}
 
 
+def apply_windows(folder, ip, sw, step):
+    if step['action'] == 'install_packages':
+        script, timeout = windows_script(WINDOWS_STEPS['install'], sw, features=names(step['packages'], 4)), 1800
+    elif step['action'] == 'restart_services':
+        script, timeout = windows_script(WINDOWS_STEPS['restart'], sw, services=names(step.get('services') or sw['services'], 3)), 180
+    elif step['action'] in ('reboot', 'poweroff'):
+        script, timeout = WINDOWS_STEPS[step['action']], 30
+    else:
+        raise ValueError('not an in-guest step')
+    code, out, err = ssh(folder, ip, script, timeout, True)
+    return {'ok': code == 0 or step['action'] in ('reboot', 'poweroff'), 'detail': (err or out).strip()[-300:]}
+
+
 def finish(message):
     """Best effort: remove the build account's key and sudo rule, then forget the job keys."""
     folder = job_dir(message['job_id'])
@@ -420,8 +571,11 @@ def finish(message):
     ip = message.get('ip')
     if isinstance(ip, str) and re.fullmatch(r'\d{1,3}(\.\d{1,3}){3}', ip):
         # An expired, locked account cannot log in again, even with a key.
-        lock = init(software(message['spec']))['lock'] % BUILD_USER
-        code, _, _ = ssh(folder, ip, 'rm -f ~/.ssh/authorized_keys && %s\n' % lock, 60)
+        sw = software(message['spec'])
+        if sw['family'] == 'windows':
+            code, _, _ = ssh(folder, ip, WINDOWS_STEPS['finish'], 60, True)
+        else:
+            code, _, _ = ssh(folder, ip, 'rm -f ~/.ssh/authorized_keys && %s\n' % (init(sw)['lock'] % BUILD_USER), 60)
         revoked = code == 0
     shutil.rmtree(folder, ignore_errors=True)
     return {'revoked': revoked}

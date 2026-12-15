@@ -230,6 +230,27 @@ class Agent(unittest.TestCase):
         with self.assertRaises(ValueError):
             agent.software({**SPEC, 'software': {**SPEC['software'], 'family': 'gentoo'}})
 
+    def test_windows_user_data_checks_and_steps_are_powershell(self):
+        win = {**SPEC, 'name': 'win-e2e-web-server-01', 'software': {'family': 'windows', 'packages': ['web-server'], 'services': ['w3svc'],
+                                                                   'ports': [80], 'hard_ports': []}}
+        sw = agent.software(win)
+        data = agent.cloud_config(win, sw, 'ssh-ed25519 AAAA xoa-hl-build', '-----BEGIN OPENSSH PRIVATE KEY-----\nX\n-----END OPENSSH PRIVATE KEY-----\n',
+                                  'ssh-ed25519 BBBB root@x', ['ssh-ed25519 CCCC admin'], '192.168.0.60')
+        self.assertTrue(data.startswith('#ps1_sysnative\n'))
+        self.assertIn("@('web-server')", data)
+        self.assertIn("Rename-Computer -NewName 'win-e2e-web-ser'", data)
+        self.assertIn('ssh-ed25519 CCCC admin', data)
+        self.assertIn('192.168.0.60', data)
+        self.assertNotIn('__', data)
+        check = agent.check_script(sw)
+        self.assertIn('Get-WindowsFeature', check)
+        self.assertNotIn('__', check)
+        output = '\n'.join(['@@cloud done', '@@hostname win-e2e-web-ser', '@@pkg web-server ok', '@@svc w3svc active', '@@port 80 ok',
+                            '@@disk %d' % (10 * GIB), '@@mem 2000000', '@@cpus 2'])
+        checks, _ = agent.evaluate({**win, 'vcpus': 2, 'memory_mb': 2048, 'disk_gb': 10}, sw, output)
+        self.assertTrue(all(c['ok'] for c in checks), checks)
+        self.assertNotIn('__', agent.windows_script(agent.WINDOWS_STEPS['install'], sw, features=['web-server']))
+
     def test_cloud_init_error_is_soft_only_after_a_repair(self):
         output = '\n'.join(['@@cloud error', '@@hostname web-01', '@@pkg nginx ok', '@@svc nginx active', '@@port 80 ok',
                             '@@disk %d' % (10 * GIB), '@@mem 2000000', '@@cpus 2'])

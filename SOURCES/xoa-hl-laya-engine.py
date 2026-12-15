@@ -122,6 +122,7 @@ TEXT = {
         'size_explicit': '{cpus} vCPU and {mem} GiB RAM as requested',
         'size_word': '{cpus} vCPU and {mem} GiB RAM for a "{size}" machine',
         'size_laya': '{cpus} vCPU and {mem} GiB RAM, judged "{size}" from your request (confidence {p})',
+        'size_slm': '{cpus} vCPU and {mem} GiB RAM, judged "{size}" from your request by the local model',
         'size_template': '{cpus} vCPU and {mem} GiB RAM, the template defaults',
         'size_kept': '{cpus} vCPU and {mem} GiB RAM, unchanged',
         'size_clamped': 'reduced to fit the largest host',
@@ -140,8 +141,8 @@ TEXT = {
         'halted': 'Reply "ok" or press Build to create it. It will be created halted.',
         'template_slm': 'template {value}, chosen for your request by the local model',
         'template_os': 'template {value}, the {os} template',
-        'arch_refusal': 'I cannot build that: XCP-ng runs x86-64 (64-bit Intel or AMD) virtual machines only, and this request needs a {arch} processor. Templates I can use: {names}.',
-        'os_missing': 'I cannot build that: there is no {os} template in this pool. Templates I can use: {names}. An administrator can add an {os} template first.',
+        'arch_refusal': 'I cannot build that: XCP-ng runs x86-64 (64-bit Intel or AMD) virtual machines only, and this request is for {arch} processors. Templates I can use: {names}.',
+        'os_missing': 'I cannot build that: there is no {os} template in this pool. Templates I can use: {names}. An administrator can first add a template for {os}.',
         'os_version_missing': 'There is no {os} {version} template. {os} templates I can use: {names}. Name one of them, or ask an administrator to add {os} {version}.',
         'os_not_allowed': 'I cannot build {os}: its licence allows it only on Apple hardware, not as a virtual machine on XCP-ng.',
         'software': 'install {packages}',
@@ -167,6 +168,7 @@ TEXT = {
         'size_explicit': '{cpus} vCPU et {mem} Gio de RAM comme demandé',
         'size_word': '{cpus} vCPU et {mem} Gio de RAM pour une machine « {size} »',
         'size_laya': '{cpus} vCPU et {mem} Gio de RAM, taille « {size} » déduite de votre demande (confiance {p})',
+        'size_slm': '{cpus} vCPU et {mem} Gio de RAM, taille « {size} » déduite de votre demande par le modèle local',
         'size_template': '{cpus} vCPU et {mem} Gio de RAM, les valeurs du modèle',
         'size_kept': '{cpus} vCPU et {mem} Gio de RAM, inchangés',
         'size_clamped': "réduit pour tenir sur l'hôte le plus grand",
@@ -212,6 +214,7 @@ TEXT = {
         'size_explicit': 'vCPU {cpus}、RAM {mem} GiB（ご指定どおり）',
         'size_word': 'vCPU {cpus}、RAM {mem} GiB（「{size}」サイズ）',
         'size_laya': 'vCPU {cpus}、RAM {mem} GiB（ご要望から「{size}」と判断、信頼度 {p}）',
+        'size_slm': 'vCPU {cpus}、RAM {mem} GiB（ローカルモデルがご要望から「{size}」と判断）',
         'size_template': 'vCPU {cpus}、RAM {mem} GiB（テンプレートの既定値）',
         'size_kept': 'vCPU {cpus}、RAM {mem} GiB（変更なし）',
         'size_clamped': '最大のホストに収まるよう縮小',
@@ -677,7 +680,7 @@ def plan(message, laya_factory=Laya):
     memory = max(memory, MIN_MEMORY_MB)
     mem_gib = ('%g' % round(memory / 1024, 1))
     key = ('size_explicit' if {'vcpus', 'memory_mb'} & set(facts) else 'size_word' if facts.get('size_word')
-           else 'size_laya' if size else 'size_kept' if correction else 'size_template')
+           else 'size_laya' if size and 'size' in answers else 'size_slm' if size else 'size_kept' if correction else 'size_template')
     line = words[key].format(cpus=vcpus, mem=mem_gib, size=SIZE_LABEL[locale].get(size or '', ''), p=answers.get('size', {}).get('p'))
     notes_size = [words['size_clamped']] if clamped else []
     notes_size += [words['memory_raised']] if raised else []

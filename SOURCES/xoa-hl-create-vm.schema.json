@@ -84,7 +84,8 @@
             "rhel",
             "suse",
             "arch",
-            "alpine"
+            "alpine",
+            "windows"
           ]
         },
         "packages": {

@@ -103,7 +103,7 @@ EXTRACT_SYSTEM = '''You turn an administrator's request into a JSON plan for ONE
 Rules:
 - intent is "create" only when the request asks only to create a new VM. Use "other" for anything else: questions, starting, stopping, restarting, changing or deleting existing VMs, commands on a host, and requests that mix creation with another action.
 - template: the template whose name or description fits the operating system or purpose. "none" if no template clearly fits.
-- packages: only the main packages for the stated purpose, at most 4, in the template family's naming (debian: apt, rhel: dnf, suse: zypper, arch: pacman, alpine: apk). Never add generic tools such as curl, vim or git unless asked. Empty when no software is asked for.
+- packages: only the main packages for the stated purpose, at most 4, in the template family's naming (debian: apt, rhel: dnf, suse: zypper, arch: pacman, alpine: apk, windows: Windows Server feature names). Never add generic tools such as curl, vim or git unless asked. Empty when no software is asked for.
 - services: services that must run afterwards. ports: TCP ports that must listen afterwards.
 - size: from words like tiny, small, big; otherwise "unspecified".
 
@@ -112,6 +112,8 @@ Request: a centos-like box with apache, small
 {"intent":"create","template":"rocky-9-cloud","size":"small","packages":["httpd"],"services":["httpd"],"ports":[80]}
 Request: debian VM for postgres
 {"intent":"create","template":"debian-12-cloud","size":"unspecified","packages":["postgresql"],"services":["postgresql"],"ports":[5432]}
+Request: windows server with IIS
+{"intent":"create","template":"windows-server-2022","size":"unspecified","packages":["web-server"],"services":["w3svc"],"ports":[80]}
 Request: stop the mail server
 {"intent":"other","template":"none","size":"unspecified","packages":[],"services":[],"ports":[]}
 Request: new VM then reboot the host
@@ -149,7 +151,7 @@ REPAIR_ACTIONS = ['wait', 'install_packages', 'restart_services', 'reboot_vm', '
 REPAIR_SYSTEM = '''You repair ONE new virtual machine that an automated build created. Checks failed. Choose the single next step.
 Steps:
 - wait: the machine is still booting or installing; check again later.
-- install_packages: install packages again, optionally with corrected names for the machine's family (debian: apt, rhel: dnf, suse: zypper, arch: pacman, alpine: apk). At most 4.
+- install_packages: install packages again, optionally with corrected names for the machine's family (debian: apt, rhel: dnf, suse: zypper, arch: pacman, alpine: apk, windows: Windows features). At most 4.
 - restart_services: enable and restart services; give corrected service names when a unit has another name (see "unit files").
 - reboot_vm: reboot the machine.
 - grow_memory: give the machine more memory (installers killed by lack of memory).
