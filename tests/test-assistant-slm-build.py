@@ -253,12 +253,14 @@ class Agent(unittest.TestCase):
 
     def test_missing_service_offers_server_packages_and_fixed_setup(self):
         el = {**SPEC, 'software': {'family': 'rhel', 'packages': ['postgresql'], 'services': ['postgresql'], 'ports': [5432], 'hard_ports': []}}
-        sw = agent.software(el)
-        output = '@@cloud error\n@@pkg postgresql ok\n@@svc postgresql inactive\n@@svcalt postgresql postgresql-server postgresql postgresql-contrib\n'
+        self.assertEqual(agent.software(el)['packages'], ['postgresql-server'])
+        self.assertEqual(agent.software({**el, 'software': {**el['software'], 'family': 'debian'}})['packages'], ['postgresql'])
+        sw = {**agent.software(el), 'packages': ['postgresql']}
+        output = ('@@cloud error\n@@pkg postgresql ok\n@@svc postgresql inactive\n'
+                  '@@svcalt postgresql postgresql postgresql-jdbc postgresql-odbc postgresql-plperl postgresql-server\n')
         checks, _ = agent.evaluate(el, sw, output)
         service = next(c for c in checks if c['check'] == 'service postgresql')
-        self.assertIn('postgresql-server', service['packages'])
-        self.assertEqual(agent.choices([service], [])['packages'][:1], ['postgresql'])
+        self.assertEqual(service['packages'][0], 'postgresql-server')
         self.assertIn('postgresql-server', agent.choices([service], [])['packages'])
         server = {**el, 'software': {**el['software'], 'packages': ['postgresql-server']}}
         config = json.loads(agent.cloud_config(server, agent.software(server), 'k', 'P', 'p', [], None).split('\n', 1)[1])

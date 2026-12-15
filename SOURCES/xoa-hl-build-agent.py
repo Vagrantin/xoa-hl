@@ -60,6 +60,9 @@ INIT = {'alpine': OPENRC}
 # Fixed first-time setup some server packages need before their service can start. Never from a model.
 SETUP = {('rhel', 'postgresql-server'): 'postgresql-setup --initdb',
          ('arch', 'postgresql'): "su - postgres -c 'initdb -D /var/lib/postgres/data'"}
+# Distributions where the plain name is only the client: the server package replaces it.
+SERVER_PACKAGES = {'rhel': {'postgresql': 'postgresql-server', 'mariadb': 'mariadb-server', 'mysql': 'mysql-server'},
+                   'suse': {'postgresql': 'postgresql-server'}}
 FAMILIES = set(PACKAGES) | {'windows'}
 
 # Windows: cloudbase-init runs this PowerShell user-data; features stand in for packages.
@@ -215,7 +218,9 @@ def software(spec):
     ports = value.get('ports', [])
     if not isinstance(ports, list) or len(ports) > 3 or not all(type(p) is int and 1 <= p <= 65535 for p in ports):
         raise ValueError('invalid ports')
-    return {'family': family, 'packages': names(value.get('packages', []), 4), 'services': names(value.get('services', []), 3),
+    servers = SERVER_PACKAGES.get(family, {})
+    packages = list(dict.fromkeys(servers.get(p, p) for p in names(value.get('packages', []), 4)))
+    return {'family': family, 'packages': packages, 'services': names(value.get('services', []), 3),
             'ports': ports, 'hard_ports': [p for p in value.get('hard_ports', []) if p in ports]}
 
 
@@ -360,10 +365,11 @@ def check_script(sw):
         'echo "@@cpus $(nproc)"', ''])
 
 
-def ranked(package, found):
+def ranked(package, found, server=False):
     """Likely replacements first: the exact name, then variants of it, then shortest; libraries last."""
     side = ('lib', '-dev', '-doc', '-dbg', '-core', '-common', '-client', 'golang-', 'python3-')
-    key = lambda n: (n != package, not (n.startswith(package + '-') or n.endswith('-' + package)), any(x in n for x in side), len(n), n)
+    key = lambda n: (server and not n.endswith('server'), n != package,
+                     not (n.startswith(package + '-') or n.endswith('-' + package)), any(x in n for x in side), len(n), n)
     return sorted({n for n in found if NAME.fullmatch(n)}, key=key)[:4]
 
 
@@ -396,7 +402,7 @@ def evaluate(spec, sw, output, repaired=False):
         units.setdefault(service, []).append(unit)
     active = dict(item.split(' ', 1) for item in get('svc') if ' ' in item)
     plain = lambda unit: re.sub(r'\.service$', '', unit.strip())
-    providers = {item.split(' ', 1)[0]: ranked(item.split(' ', 1)[0], item.split()[1:]) for item in get('svcalt')}
+    providers = {item.split(' ', 1)[0]: ranked(item.split(' ', 1)[0], item.split()[1:], server=True) for item in get('svcalt')}
     added = [plain(unit) for unit in get('newunit')]
     for service in sw['services']:
         state = active.get(service, 'unknown').strip() or 'unknown'
