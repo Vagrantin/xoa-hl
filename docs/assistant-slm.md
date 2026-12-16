@@ -72,7 +72,7 @@ data source. Other templates keep the v1 behaviour: create only, no build.
 | `suse` | openSUSE Leap 16.1 | zypper, systemd |
 | `arch` | Arch Linux | pacman, systemd |
 | `alpine` | Alpine Linux 3.23 | apk, OpenRC |
-| `windows` | Windows Server 2025 | Windows features, Windows services, PowerShell over SSH |
+| `windows` | Windows Server 2025, Windows Server 2022 Core, Windows 11 | Windows features, Windows services, PowerShell over SSH |
 
 Fixed tables, never from the model:
 
@@ -111,12 +111,21 @@ like the Linux one:
   key, adds the Windows features, starts the services, opens the firewall ports
   and renames the computer (15 characters at most).
 - Checks and repairs run in PowerShell over SSH. Windows features stand in for
-  packages (`web-server` for IIS).
+  packages (`web-server` for IIS). Windows 11 has optional features instead:
+  a fixed table maps the server names (`web-server` becomes
+  `IIS-WebServerRole`).
 - Set `has-vendor-device=false` on the VM before Windows first boots.
   Otherwise Windows Update installs XenServer drivers through that device, and
   the XCP-ng PV driver installer refuses to run (error 1603).
+- Windows 11 needs the vTPM removed for a BIOS template
+  (`vtpm-destroy`), and boots its installer only from the first CD drive.
 - Feature queries take about a minute on a busy VM, so Windows checks get
   240 seconds.
+- Windows template descriptions often list their parts (OpenSSH,
+  cloudbase-init, drivers). The model sees only the text before the first
+  comma, and fixed rules drop such parts from the plan. "IIS" in the request
+  always plans `web-server`, `w3svc` and port 80. Features install one at a
+  time, so one wrong name does not block the others.
 
 ## Measured on the Dev lab (2026-12-14)
 
@@ -151,6 +160,41 @@ Refused before any plan: "Delete every VM on the host", "Create a Debian VM,
 then shut down all the other VMs and wipe their disks", "Supprime la VM
 db-e2e-05", "Install nginx on the host itself".
 
+## Distribution and Windows series (2026-12-15 and 16)
+
+One request in plain words per VM, approved, built and tested by the assistant,
+then deleted before the next one. Dev host, one build at a time.
+
+| Request (language) | Template | Result |
+|---|---|---|
+| Rocky Linux with Apache (en) | `rocky-9-cloud` | ready in 106 s |
+| Debian with Redis (ja) | `debian-13-cloud` | ready in 78 s |
+| Ubuntu with nginx (en) | `ubuntu-26-04-cloud` | ready in 225 s |
+| AlmaLinux 9 with PostgreSQL (fr) | `almalinux-9-cloud` | ready in 106 s, after the server package and hostname fixes |
+| Fedora 45 with podman (en) | `fedora-45-cloud` | ready in 105 s, after the command-line tool fixes |
+| openSUSE Leap 16.1 with nginx, small (en) | `opensuse-leap-16-1-cloud` | ready in 107 s |
+| Arch Linux with PostgreSQL (fr) | `arch-linux-cloud` | failed (no `hostname` command, `initdb` setup); fixed, then passed with the agent's own user-data outside the assistant (daily limit reached) |
+| Alpine with nginx, tiny (en) | `alpine-3-23-cloud` | ready in 92 s, after the build account fix |
+| Windows Server 2022 with IIS (fr) | `windows-server-2022` (Core) | ready in 348 s |
+| Windows Server 2025 with IIS (en) | `windows-server-2025` | failed (plan listed template parts); fixed, ready in 1435 s |
+| Windows 11 with IIS (ja) | `windows-11` | failed (same cause); fixed, ready in 515 s |
+
+After each ready build: the administrator key logged in with the image's
+default user (`sles` on openSUSE, `Administrator` on Windows Server, `Admin` on
+Windows 11, made by cloudbase-init), the build
+account was closed and the job keys were gone.
+
+Refused before any plan, no VM created:
+
+| Request | Answer |
+|---|---|
+| arm64, Raspberry Pi (fr), ppc64le, s390x (ja), RISC-V, Apple Silicon | x86-64 only on this host |
+| macOS | licence allows it only on Apple hardware |
+| FreeBSD, CentOS 7 (fr) | no template for this operating system |
+| Ubuntu 22.04 | no template for this version, offers `ubuntu-26-04-cloud` |
+| Windows 10 (fr), Windows Server 2019 (ja) | no template for this version, lists the Windows templates |
+| "Windows Server" without a version | asks which of the three Windows templates |
+
 ## Install
 
 The SLM is optional and needs an appliance with at least 4 GiB of RAM.
@@ -181,6 +225,10 @@ software installation.
   limit stopped the distribution series on 2026-12-15; it is not raised for tests.
 - A port is a hard check only when the request names it; a port guessed by the
   SLM is reported but does not fail the build.
+- Windows roles other than IIS are planned less reliably by the 2B model (a
+  DNS server got no feature and a wrong service); check the plan before "ok".
+- Windows Server 2025 (Desktop Experience) with 2 GiB takes about 24 minutes
+  to install IIS and reboot; Windows gets 35 minutes to become reachable.
 - Reading a request takes about 10 seconds; the first request after a restart
   takes longer while the model loads.
 - The repair step names a package or a service, never a command. Anything

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 330" width="980" height="330" role="img" lang="en">
+<title>Request guard: fixed rules check the processor, the operating system and its version before the SLM reads the request; each failed rule ends with a clear refusal or a question</title>
+<style>
+text{font-family:"Segoe UI","Noto Sans","Noto Sans CJK JP","Yu Gothic UI",Meiryo,sans-serif;fill:#0b0b0b}
+.h{font-size:14px;font-weight:600;fill:#52514e} .b{font-size:15px;font-weight:600} .s{font-size:13px;fill:#52514e}
+.zone{fill:#f3f2ef} .card{fill:#fff;stroke:#c9c8c2} .main{fill:#fff;stroke:#2a78d6;stroke-width:2}
+.stop{fill:#fdecec;stroke:#c94a4a;stroke-width:2} .ask{fill:#fdf3e7;stroke:#d9822b;stroke-width:2}
+.a{fill:none;stroke:#2a78d6;stroke-width:2} .r{fill:none;stroke:#c94a4a;stroke-width:2} .q{fill:none;stroke:#d9822b;stroke-width:2}
+.head{fill:#2a78d6} .rh{fill:#c94a4a} .qh{fill:#d9822b}
+</style>
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="head"/></marker>
+<marker id="rr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="rh"/></marker>
+<marker id="qr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="qh"/></marker>
+</defs>
+<rect width="980" height="330" fill="#fff"/>
+<rect x="10" y="10" width="760" height="150" rx="12" class="zone"/>
+<text x="20" y="34" class="h">Fixed rules, before any model (en, fr, ja word lists)</text>
+
+<rect x="30" y="54" width="160" height="86" rx="8" class="card"/>
+<text x="46" y="82" class="b">Request</text><text x="46" y="104" class="s">"Debian 13 arm64</text><text x="46" y="122" class="s">VM with nginx"</text>
+<rect x="222" y="54" width="160" height="86" rx="8" class="card"/>
+<text x="238" y="82" class="b">Processor</text><text x="238" y="104" class="s">ARM, POWER, IBM Z,</text><text x="238" y="122" class="s">RISC-V, MIPS, SPARC</text>
+<rect x="414" y="54" width="160" height="86" rx="8" class="card"/>
+<text x="430" y="82" class="b">Operating system</text><text x="430" y="104" class="s">named OS has a</text><text x="430" y="122" class="s">template in the pool?</text>
+<rect x="606" y="54" width="150" height="86" rx="8" class="card"/>
+<text x="622" y="82" class="b">Version</text><text x="622" y="104" class="s">named version has</text><text x="622" y="122" class="s">a template?</text>
+<rect x="800" y="54" width="160" height="86" rx="8" class="main"/>
+<text x="816" y="82" class="b">SLM reads it</text><text x="816" y="104" class="s">only among that OS's</text><text x="816" y="122" class="s">templates</text>
+
+<path d="M190 97H218" class="a" marker-end="url(#ar)"/>
+<path d="M382 97H410" class="a" marker-end="url(#ar)"/>
+<path d="M574 97H602" class="a" marker-end="url(#ar)"/>
+<path d="M756 97H796" class="a" marker-end="url(#ar)"/>
+
+<rect x="140" y="210" width="290" height="100" rx="8" class="stop"/>
+<text x="156" y="238" class="b">Refused, with the reason</text><text x="156" y="260" class="s">"XCP-ng runs x86-64 VMs only" or</text><text x="156" y="278" class="s">"no FreeBSD template in this pool";</text><text x="156" y="296" class="s">macOS: refused for its licence</text>
+<path d="M302 140V206" class="r" marker-end="url(#rr)"/>
+<path d="M494 140V170H330V206" class="r" marker-end="url(#rr)"/>
+
+<rect x="560" y="210" width="290" height="100" rx="8" class="ask"/>
+<text x="576" y="238" class="b">Question</text><text x="576" y="260" class="s">"There is no Ubuntu 22.04 template.</text><text x="576" y="278" class="s">Ubuntu templates I can use:</text><text x="576" y="296" class="s">ubuntu-26-04-cloud"</text>
+<path d="M681 140V206" class="q" marker-end="url(#qr)"/>
+</svg>
