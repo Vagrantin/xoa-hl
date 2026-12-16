@@ -58,6 +58,15 @@ The pictures use demo data.
   hardware.
 - No version named and several templates of that OS: the assistant asks which
   one.
+- A misspelt OS name one letter away ("alamalinux", "debain") is read as that
+  OS, and the plan says so. Short names and "windows" are never corrected.
+- Laya alone refuses a request it reads as "not a creation" from 0.5; when the
+  SLM read a creation, Laya needs 0.85.
+- A request that names nothing ("create a new one") gets the template list,
+  never a template picked by the SLM. Right after a refusal, the same words
+  build the refused request.
+- Each chat turn's request and engine reasons (rules, SLM reading, Laya
+  answers) go to the audit table, so a test can be reviewed afterwards.
 
 ## Templates
 
@@ -195,6 +204,22 @@ Refused before any plan, no VM created:
 | Windows 10 (fr), Windows Server 2019 (ja) | no template for this version, lists the Windows templates |
 | "Windows Server" without a version | asks which of the three Windows templates |
 
+## Administrator test (2026-12-16)
+
+Request: "alamalinux LTS up to date with docker", then "ok, create a new one."
+
+| Turn | Before | After the fixes |
+|---|---|---|
+| 1 | refused: the typo hid the OS, and Laya read "up to date" as a change (0.63) although the SLM read a creation | plan on `almalinux-9-cloud`: Docker from Docker's signed repository, all packages upgraded at first boot, 20 GiB disk for images. Built and ready in 373 s: Docker 29.10.2 and Compose 5.8.1 work, `dnf check-update` finds nothing |
+| 2 | Alpine VM picked by the SLM with no reason, then stopped by the daily limit | builds the refused request; alone, the same words get the template list |
+
+- "Up to date" (and "à jour", 最新) adds `upgrade` to the plan: cloud-init
+  upgrades every package at first boot. Linux families only.
+- Docker, in any spelling (docker-ce, docker.io, compose), is one plan entry.
+  The build agent installs the family's engine: `docker-ce` from Docker's
+  repository on AlmaLinux and Rocky, `moby-engine` on Fedora, `docker.io` on
+  Debian and Ubuntu, `docker` elsewhere, then compose when the release has it.
+
 ## Install
 
 The SLM is optional and needs an appliance with at least 4 GiB of RAM.
@@ -221,8 +246,8 @@ software installation.
 ## Limits
 
 - One request installs at most 4 packages, 3 services and checks 3 ports.
-- Each administrator can approve 10 builds per UTC day (09:00 JST reset). The
-  limit stopped the distribution series on 2026-12-15; it is not raised for tests.
+- There is no daily approval limit (removed on 2026-12-16). The store can
+  still set one (`daily_quota`) if it comes back.
 - A port is a hard check only when the request names it; a port guessed by the
   SLM is reported but does not fail the build.
 - Windows roles other than IIS are planned less reliably by the 2B model (a
