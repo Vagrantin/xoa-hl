@@ -90,7 +90,7 @@ jobs:
             cp /repo/SOURCES/xoa-hl-slm-setup.sh /repo/SOURCES/xoa-hl-slm.service $S/
             cp /repo/SOURCES/slm/model.json $S/slm-model.json
             cp /repo/llama-dl/xoa-hl-llama-server-*.tar.xz $S/xoa-hl-llama-server.tar.xz
-            for f in panel chat locales app main; do cp /repo/SOURCES/assistant-ui/$f.mjs $S/assistant-$f.mjs; done
+            for f in panel chat locales app main theme; do cp /repo/SOURCES/assistant-ui/$f.mjs $S/assistant-$f.mjs; done
             cp /repo/SOURCES/assistant-ui/panel.css $S/assistant-panel.css
             cp /repo/SOURCES/assistant-ui/index.html $S/assistant-index.html
             cp /repo/LICENSE $S/xoa-hl-LICENSE

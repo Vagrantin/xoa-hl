@@ -20,16 +20,23 @@ export function createAssistantChat({ document, locale = 'en', enabled = false, 
     if (value !== undefined) element.textContent = value
     return element
   }
-  const form = node('form', 'xoa-assistant__compose')
+  const form = node('form', 'card-footer xoa-assistant__compose')
   const label = node('label', '', text.requestLabel)
-  const input = node('textarea', 'xoa-assistant__input')
+  const input = node('textarea', 'form-control xoa-assistant__input')
   input.rows = 3; input.maxLength = 16384; input.placeholder = text.requestPlaceholder
   input.setAttribute('aria-label', text.requestLabel); label.append(input)
   const actions = node('div', 'xoa-assistant__actions')
-  const send = node('button', 'xoa-assistant__send', text.send); send.type = 'submit'
-  const stop = node('button', 'xoa-assistant__stop', text.stop); stop.type = 'button'
-  const status = node('p', 'xoa-assistant__connection-status'); status.setAttribute('role', 'status')
-  actions.append(send, stop); form.append(label, actions, status); panel.element.append(form)
+  const send = node('button', 'btn btn-primary xoa-assistant__send', text.send); send.type = 'submit'
+  const stop = node('button', 'btn btn-secondary xoa-assistant__stop', text.stop); stop.type = 'button'
+  for (const [button, name] of [[send, 'paper-plane'], [stop, 'stop']]) {
+    const glyph = node('i', 'fa fa-fw fa-' + name); glyph.setAttribute('aria-hidden', 'true'); button.prepend(glyph)
+  }
+  const status = node('p', 'text-muted xoa-assistant__connection-status'); status.setAttribute('role', 'status')
+  actions.append(send, stop); form.append(label, actions, status); (panel.composeHost ?? panel.element).append(form)
+  // Enter sends, Shift+Enter adds a line, as in most chat tools.
+  input.addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void submit(input.value) }
+  })
   function controls() {
     send.disabled = destroyed || !!active || blocked || cancelling || deciding
     stop.disabled = destroyed || cancelling || deciding || (!active && !blocked)

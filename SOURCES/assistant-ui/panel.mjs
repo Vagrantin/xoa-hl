@@ -40,25 +40,37 @@ export function createAssistantPanel({ document, locale = 'en', enabled = false,
     if (value !== undefined) result.textContent = value
     return result
   }
+  // Font Awesome icon from the XO stylesheet; decorative, so hidden from screen readers.
+  const icon = name => { const result = node('i', 'fa fa-fw fa-' + name); result.setAttribute('aria-hidden', 'true'); return result }
+  // XO card markup (Bootstrap 4 classes) so the page takes the XO theme; BEM classes keep the layout.
   const element = node('section', 'xoa-assistant')
   element.lang = lang
   element.setAttribute('aria-label', text.title)
-  const header = node('header', 'xoa-assistant__header')
-  header.append(node('h2', '', text.title), node('p', '', text.subtitle))
-  const log = node('div', 'xoa-assistant__log')
+  const chat = node('div', 'card xoa-assistant__chat')
+  const header = node('header', 'card-header xoa-assistant__header')
+  const heading = node('h2', 'xoa-assistant__title'); heading.append(icon('comments'), document.createTextNode(text.title))
+  header.append(heading, node('p', 'text-muted', text.subtitle))
+  const log = node('div', 'card-block xoa-assistant__log')
   log.setAttribute('role', 'log'); log.setAttribute('aria-live', 'polite')
-  const card = node('section', 'xoa-assistant__proposal'); card.hidden = true
-  const notice = node('p', 'xoa-assistant__notice', text.proposeOnly)
-  card.append(node('h3', '', text.proposal), notice)
+  chat.append(header, log)
+  const card = node('section', 'card xoa-assistant__proposal'); card.hidden = true
+  const cardHeader = node('header', 'card-header')
+  const cardTitle = node('h3', 'xoa-assistant__title'); cardTitle.append(icon('desktop'), document.createTextNode(text.proposal))
+  cardHeader.append(cardTitle)
+  const cardBody = node('div', 'card-block')
+  const notice = node('p', 'alert alert-info xoa-assistant__notice', text.proposeOnly)
   const fields = node('dl', 'xoa-assistant__fields')
   const status = node('p', 'xoa-assistant__status'); status.setAttribute('role', 'status')
   const actions = node('div', 'xoa-assistant__actions')
-  const approve = node('button', 'xoa-assistant__approve', text.approve)
-  const reject = node('button', 'xoa-assistant__reject', text.reject)
+  const approve = node('button', 'btn btn-primary xoa-assistant__approve', text.approve)
+  const reject = node('button', 'btn btn-secondary xoa-assistant__reject', text.reject)
+  approve.prepend(icon('play')); reject.prepend(icon('times'))
   approve.type = reject.type = 'button'
   approve.disabled = reject.disabled = true
   const progress = node('ol', 'xoa-assistant__build'); progress.hidden = true
-  actions.append(approve, reject); card.append(fields, status, progress, actions); element.append(header, log, card)
+  actions.append(approve, reject); cardBody.append(notice, fields, status, progress, actions)
+  card.append(cardHeader, cardBody); element.append(chat, card)
+  const follow = () => { log.scrollTop = log.scrollHeight }
   let proposal = null, busy = false, decisionEnabled = true, generation = 0, destroyed = false, response = null, poll = null
   const fill = (template, values) => template.replace(/\{(\w+)\}/g, (_, key) => String(values[key] ?? ''))
   // Build progress as plain text nodes; nothing from the server is parsed as HTML.
@@ -147,16 +159,17 @@ export function createAssistantPanel({ document, locale = 'en', enabled = false,
   const timer = autoRefresh ? setInterval(refresh, 1000) : null
   timer?.unref?.()
   return {
-    element, showProposal, clearProposal, refresh,
+    // composeHost: where the chat controller puts its request form, under the conversation.
+    element, composeHost: chat, showProposal, clearProposal, refresh,
     setDecisionEnabled(value) { decisionEnabled = value === true; refresh() },
     appendAssistantText(chunk) {
       if (destroyed) return
       if (!response) { response = node('p', 'xoa-assistant__message'); log.append(response) }
-      response.append(document.createTextNode(String(chunk)))
+      response.append(document.createTextNode(String(chunk))); follow()
     },
     appendUserText(message) {
       if (destroyed) return
-      response = null; clearProposal(); log.append(node('p', 'xoa-assistant__message xoa-assistant__message--user', String(message)))
+      response = null; clearProposal(); log.append(node('p', 'xoa-assistant__message xoa-assistant__message--user', String(message))); follow()
     },
     destroy() {
       destroyed = true; generation++

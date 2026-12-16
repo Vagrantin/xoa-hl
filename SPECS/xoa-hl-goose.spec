@@ -50,6 +50,7 @@ Source34:       xoa-hl-slm.service
 Source35:       slm-model.json
 # Built by CI from the pin in SOURCES/slm/llama-cpp.json (scripts/build-llama-server.sh).
 Source36:       xoa-hl-llama-server.tar.xz
+Source37:       assistant-theme.mjs
 
 %description
 Pinned upstream goose CLI for experimental local XOA-HL assistant work.
@@ -95,7 +96,7 @@ install -D -m 644 %{SOURCE7} %{buildroot}/usr/libexec/xoa-hl/assistant/xoa-hl-re
 install -D -m 644 %{SOURCE9} %{buildroot}/usr/libexec/xoa-hl/assistant/xoa-hl-create-vm.schema.json
 install -D -m 644 %{SOURCE10} %{buildroot}/usr/libexec/xoa-hl/assistant/xoa-hl-proposals.py
 # Served by xo-server, whose static handler knows .js but not .mjs: rename and fix imports.
-for pair in %{SOURCE11}:panel %{SOURCE12}:locales %{SOURCE15}:chat %{SOURCE21}:app %{SOURCE22}:main; do
+for pair in %{SOURCE11}:panel %{SOURCE12}:locales %{SOURCE15}:chat %{SOURCE21}:app %{SOURCE22}:main %{SOURCE37}:theme; do
   sed "s/\.mjs'/.js'/g" "${pair%%:*}" > assistant-${pair##*:}.js
   install -D -m 644 assistant-${pair##*:}.js %{buildroot}/usr/share/xoa-hl/assistant-ui/${pair##*:}.js
 done

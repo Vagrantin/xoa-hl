@@ -1,6 +1,6 @@
 export const messages = {
   en: {
-    title: 'Platform assistant', subtitle: 'Ask about your platform and review VM proposals.',
+    title: 'Conversation', subtitle: 'Describe the VM you need. I propose a plan, then build and test it once you confirm.',
     proposal: 'VM proposal', proposeOnly: 'Approving records this proposal. No VM will be created.',
     approve: 'Build', reject: 'Reject', pending: 'Check the plan, then press Build or reply "ok".',
     approved_dry_run: 'Proposal approved. No VM was created.', rejected: 'Proposal rejected.',
@@ -9,7 +9,7 @@ export const messages = {
     busy: 'Recording your decision…', error: 'The request failed. Try again.', unavailable: 'This proposal is unavailable. Request a new one.',
     name: 'Name', template: 'Template', vcpus: 'vCPU', memory_mb: 'Memory (MiB)', disk_gb: 'Disk (GiB)',
     host: 'Host', sr: 'Storage (SR)', network: 'Network', tags: 'Tags',
-    requestLabel: 'Your request', requestPlaceholder: 'Describe the VM you need or ask about your platform.',
+    requestLabel: 'Your request', requestPlaceholder: 'Example: a Debian VM with nginx, 2 vCPU and 4 GB RAM',
     send: 'Send', stop: 'Stop', answering: 'Preparing a reply…', cancelling: 'Stopping the request…',
     cancelFailed: 'Could not confirm cancellation. Retry Stop before sending another request.',
     connectionFailed: 'The connection ended before the reply completed. Please try again.',
@@ -37,7 +37,7 @@ export const messages = {
       proposal_unavailable: 'the plan is no longer available, describe the VM again' },
   },
   fr: {
-    title: 'Assistant de la plateforme', subtitle: 'Posez vos questions et examinez les propositions de VM.',
+    title: 'Conversation', subtitle: 'Décrivez la VM souhaitée. Je propose une configuration, puis je la crée et la teste après votre confirmation.',
     proposal: 'Proposition de VM', proposeOnly: 'L’approbation enregistre cette proposition. Aucune VM ne sera créée.',
     approve: 'Créer', reject: 'Refuser', pending: 'Vérifiez la configuration, puis cliquez sur Créer ou répondez « ok ».',
     approved_dry_run: 'Proposition approuvée. Aucune VM n’a été créée.', rejected: 'Proposition refusée.',
@@ -46,7 +46,7 @@ export const messages = {
     busy: 'Enregistrement de votre décision…', error: 'La demande a échoué. Réessayez.', unavailable: 'Cette proposition est indisponible. Demandez-en une nouvelle.',
     name: 'Nom', template: 'Modèle', vcpus: 'vCPU', memory_mb: 'Mémoire (MiB)', disk_gb: 'Disque (GiB)',
     host: 'Hôte', sr: 'Stockage (SR)', network: 'Réseau', tags: 'Étiquettes',
-    requestLabel: 'Votre demande', requestPlaceholder: 'Décrivez la VM souhaitée ou posez une question sur votre plateforme.',
+    requestLabel: 'Votre demande', requestPlaceholder: 'Exemple : une VM Debian avec nginx, 2 vCPU et 4 Go de RAM',
     send: 'Envoyer', stop: 'Arrêter', answering: 'Préparation de la réponse…', cancelling: 'Arrêt de la demande…',
     cancelFailed: 'L’annulation n’a pas été confirmée. Cliquez à nouveau sur Arrêter avant une nouvelle demande.',
     connectionFailed: 'La connexion a été interrompue avant la fin de la réponse. Réessayez.',
@@ -74,7 +74,7 @@ export const messages = {
       proposal_unavailable: 'la proposition n’est plus disponible, décrivez à nouveau la VM' },
   },
   ja: {
-    title: 'プラットフォーム アシスタント', subtitle: '環境について質問し、VM の提案を確認できます。',
+    title: '会話', subtitle: '必要な VM を説明してください。構成を提案し、確認後に作成とテストを行います。',
     proposal: 'VM の提案', proposeOnly: '承認すると、この提案が記録されます。VM は作成されません。',
     approve: '作成', reject: '拒否', pending: '設定を確認し、「作成」を押すか「はい」と返信してください。',
     approved_dry_run: '提案を承認しました。VM は作成されていません。', rejected: '提案を拒否しました。',
@@ -83,7 +83,7 @@ export const messages = {
     busy: '判断を記録しています…', error: '処理に失敗しました。もう一度お試しください。', unavailable: 'この提案は利用できません。新しい提案を依頼してください。',
     name: '名前', template: 'テンプレート', vcpus: 'vCPU', memory_mb: 'メモリ (MiB)', disk_gb: 'ディスク (GiB)',
     host: 'ホスト', sr: 'ストレージ (SR)', network: 'ネットワーク', tags: 'タグ',
-    requestLabel: 'リクエスト', requestPlaceholder: '必要な VM を説明するか、環境について質問してください。',
+    requestLabel: 'リクエスト', requestPlaceholder: '例: nginx 入りの Debian VM、2 vCPU、メモリ 4 GB',
     send: '送信', stop: '停止', answering: '回答を準備しています…', cancelling: 'リクエストを停止しています…',
     cancelFailed: 'キャンセルを確認できませんでした。次の送信前に、もう一度「停止」を押してください。',
     connectionFailed: '回答が完了する前に接続が切れました。もう一度お試しください。',

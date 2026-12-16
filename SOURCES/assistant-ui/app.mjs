@@ -71,14 +71,18 @@ export async function mount({ root, document: doc = document }) {
     return element
   }
   const bar = node('div', 'xoa-assistant-page__bar')
-  const mode = node('p', 'xoa-assistant-page__mode')
-  const toggle = node('button', 'xoa-assistant-page__toggle'); toggle.type = 'button'
+  const mode = node('p', 'text-muted xoa-assistant-page__mode')
+  const toggle = node('button', 'btn btn-secondary xoa-assistant-page__toggle'); toggle.type = 'button'
   const body = node('div', 'xoa-assistant-page__body')
-  bar.append(mode, toggle); root.replaceChildren(node('h1', 'xoa-assistant-page__title', text.pageTitle), bar, body)
+  bar.append(mode, toggle)
+  // Inside XO the page header already shows the title; opened alone, the page shows its own.
+  const view = doc.defaultView
+  const framed = !!view && view.parent !== view
+  root.replaceChildren(...(framed ? [] : [node('h1', 'xoa-assistant-page__title', text.pageTitle)]), bar, body)
   let chat = null
   const render = state => {
     chat?.destroy(); chat = null; body.replaceChildren()
-    if (!state.installed) { bar.hidden = true; body.append(node('p', 'xoa-assistant-page__notice', text.notInstalled)); return }
+    if (!state.installed) { bar.hidden = true; body.append(node('p', 'alert alert-warning xoa-assistant-page__notice', text.notInstalled)); return }
     bar.hidden = false
     toggle.textContent = state.enabled ? text.switchOff : text.switchOn
     toggle.onclick = async () => {
@@ -86,7 +90,7 @@ export async function mount({ root, document: doc = document }) {
       try { render(await xo.call('xoaAssistant.setEnabled', { enabled: !state.enabled })) } finally { toggle.disabled = false }
     }
     mode.textContent = state.enabled ? (state.live_execution_available ? text.liveMode : text.dryRunMode) : ''
-    if (!state.enabled) { body.append(node('p', 'xoa-assistant-page__notice', text.offNotice)); return }
+    if (!state.enabled) { body.append(node('p', 'alert alert-info xoa-assistant-page__notice', text.offNotice)); return }
     chat = createAssistantChat({ document: doc, locale: lang, enabled: true, bridge: xoBridge(xo, lang) })
     body.append(chat.element)
   }

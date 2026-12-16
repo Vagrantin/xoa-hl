@@ -101,6 +101,7 @@ jobs:
             cp /out/xoa-hl-llama-server.tar.xz /root/rpmbuild/SOURCES/
             cp /repo/SOURCES/assistant-ui/app.mjs /root/rpmbuild/SOURCES/assistant-app.mjs
             cp /repo/SOURCES/assistant-ui/main.mjs /root/rpmbuild/SOURCES/assistant-main.mjs
+            cp /repo/SOURCES/assistant-ui/theme.mjs /root/rpmbuild/SOURCES/assistant-theme.mjs
             cp /repo/SOURCES/assistant-ui/index.html /root/rpmbuild/SOURCES/assistant-index.html
             cp /repo/SOURCES/assistant-ui/panel.mjs /root/rpmbuild/SOURCES/assistant-panel.mjs
             cp /repo/SOURCES/assistant-ui/chat.mjs /root/rpmbuild/SOURCES/assistant-chat.mjs
@@ -126,7 +127,7 @@ jobs:
             printf "%s" "{}" | python3 /usr/libexec/xoa-hl/assistant/xoa-hl-proposal-command.py | python3 -c "import json,sys; assert json.load(sys.stdin)[\"ok\"] is False"
             printf "%s" "{}" | python3 -I /usr/libexec/xoa-hl/assistant/xoa-hl-laya-engine.py | python3 -c "import json,sys; assert json.load(sys.stdin)[\"ok\"] is False"
             if grep -rlF .mjs /usr/share/xoa-hl/assistant-ui; then exit 1; fi
-            test -f /usr/share/xoa-hl/assistant-ui/main.js -a -f /usr/share/xoa-hl/assistant-ui/index.html
+            test -f /usr/share/xoa-hl/assistant-ui/main.js -a -f /usr/share/xoa-hl/assistant-ui/theme.js -a -f /usr/share/xoa-hl/assistant-ui/index.html
             if rpm -qlp "$assistant" | grep -E "^/usr/lib/systemd|^/etc/systemd"; then exit 1; fi
             cp "$pkg" "$assistant" /out/
           '
