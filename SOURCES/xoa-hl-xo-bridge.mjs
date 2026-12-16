@@ -100,6 +100,13 @@ const defaultCreateVm = (xo, connection, params) => xo.callApiMethod(connection,
 
 const defaultCallXo = (xo, connection, method, params) => xo.callApiMethod(connection, method, params)
 
+// Engine reasons for the audit; reduced to kind and rule when too large.
+export function auditDecision(decided) {
+  const full = { kind: String(decided?.kind ?? ''), ...(decided?.decisions && typeof decided.decisions === 'object' ? decided.decisions : {}) }
+  const encoded = JSON.stringify(full)
+  return encoded && encoded.length <= 6000 ? full : { kind: full.kind, rule: typeof full.rule === 'string' ? full.rule : null }
+}
+
 export function createBridge({ isEnabled = enabled, readConfig = loadConfig, command = proposalCommand, inventory = readInventory,
   engine = engineCommand, createVm = defaultCreateVm, callXo = defaultCallXo, buildAgent = buildAgentCommand,
   buildJob = createBuildJob, address = applianceAddress, maxSessions = 64 } = {}) {
@@ -124,7 +131,8 @@ export function createBridge({ isEnabled = enabled, readConfig = loadConfig, com
     if (count >= maxSessions) unavailable()
     const session = randomBytes(32).toString('hex')
     // previous: last proposed spec; waiting: its ID while still pending; question: the open template question.
-    let active = null, closed = false, queue = Promise.resolve(), previous = null, waiting = null, question = null
+    // refused: the last refused request, so "create a new one" right after it can build that request.
+    let active = null, closed = false, queue = Promise.resolve(), previous = null, waiting = null, question = null, refused = null
     const pending = new Set()
     const serial = fn => {
       const result = queue.then(fn)
@@ -249,7 +257,7 @@ export function createBridge({ isEnabled = enabled, readConfig = loadConfig, com
             const snapshot = await collect()
             await auth()
             const decided = await engine({ request, locale: LOCALES.has(locale) ? locale : 'en', inventory: snapshot,
-              previous, proposal_pending: waiting !== null, pending: question, laya: config.laya ?? null, slm: config.slm ?? null }, controller.signal)
+              previous, proposal_pending: waiting !== null, pending: question, refused, laya: config.laya ?? null, slm: config.slm ?? null }, controller.signal)
             if (controller.signal.aborted) unavailable()
             const reply = { kind: decided.kind, text: typeof decided.text === 'string' ? decided.text : '', proposal: null, rejected: null }
             if (decided.kind === 'confirm' && waiting !== null) {
@@ -267,11 +275,13 @@ export function createBridge({ isEnabled = enabled, readConfig = loadConfig, com
             waiting = null
             // The turn and audit keep the whole exchange: the original request, then the answer.
             const asked = (question ? question.request + '\n' + request : request).slice(0, 16384)
-            const begun = await call('begin', { request: asked })
+            const begun = await call('begin', { request: asked, decision: auditDecision(decided) })
             if (!identity(begun.turn_id)) unavailable()
             active = { id: begun.turn_id }
             if (decided.kind === 'clarify') question = { request: question?.request ?? request, options: options(decided.options) ?? [] }
             else if (decided.kind !== 'nothing_pending') question = null
+            if (decided.kind === 'refusal') refused = request.slice(0, 8192)
+            else if (decided.kind !== 'nothing_pending') refused = null
             if (decided.kind === 'proposal') {
               // The SLM turn can outlast the store's 30 s freshness window: validate against a new read.
               const fresh = await collect()

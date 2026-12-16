@@ -300,3 +300,20 @@ test('switched off: no chat turn starts', async () => {
   await assert.rejects(c.send('x', 'en'), /assistant_unavailable/)
   assert.equal(f.seen.engine.length, 0)
 })
+test('a refused request is offered to the next turn and every turn audits the engine reasons', async () => {
+  const seen = []
+  const engine = async message => {
+    seen.push(message.refused)
+    return seen.length === 1 ? { kind: 'refusal', text: 'no', decisions: { laya: { intent: { choice: 'other', p: 0.63 } } } }
+      : { kind: 'clarify', text: 'which?', options: ['a'], decisions: { rule: 'vague_request' } }
+  }
+  const f = fixture({ engine, readConfig: async () => ({ enabled: true, engine: 'laya' }) })
+  const c = await f.bridge.conversation(f.xo)
+  await c.send('alamalinux up to date with docker', 'en')
+  await c.send('ok, create a new one.', 'en')
+  await c.send('debian', 'en')
+  assert.deepEqual(seen, [null, 'alamalinux up to date with docker', null])
+  const begins = f.commands.filter(m => m.action === 'begin')
+  assert.equal(begins[0].decision.kind, 'refusal'); assert.equal(begins[0].decision.laya.intent.p, 0.63)
+  assert.equal(begins[1].decision.rule, 'vague_request')
+})

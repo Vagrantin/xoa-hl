@@ -132,6 +132,11 @@ CLI_TOOLS = {'podman', 'buildah', 'skopeo', 'git', 'ansible', 'ansible-core', 'g
              'helm', 'terraform', 'docker-cli', 'curl', 'wget', 'vim', 'tmux', 'rsync', 'jq'}
 
 
+# Docker in any spelling is one plan entry; the build agent installs the family's engine and compose.
+DOCKER = {'docker', 'docker-ce', 'docker.io', 'docker-engine', 'moby-engine', 'moby', 'docker-compose', 'docker-compose-plugin',
+          'docker-compose-v2', 'compose', 'docker-ce-cli', 'containerd', 'containerd.io', 'docker-buildx-plugin'}
+
+
 # Parts of every Windows template, never planned as features or services.
 # Compared without punctuation or a plural "s": "pv-drivers", "pv-driver" and "pvdriver" all match.
 WINDOWS_BASE = {'openssh', 'opensshserver', 'sshd', 'ssh', 'cloudbaseinit', 'cloudbase', 'cloudinit', 'xentool',
@@ -178,6 +183,10 @@ def extract(slm, request, templates):
             plan['ports'] = sorted(set(plan.get('ports') or []) | {80})[:3]
         plan['packages'] = list(dict.fromkeys(p for p in packages if not windows_base(p)))[:4]
         plan['services'] = list(dict.fromkeys(s for s in services if not windows_base(s)))[:3]
+    elif isinstance(plan, dict) and isinstance(plan.get('packages'), list) and isinstance(plan.get('services'), list) \
+            and DOCKER & set(plan['packages'] + plan['services']):
+        plan['packages'] = list(dict.fromkeys(['docker'] + [p for p in plan['packages'] if p not in DOCKER]))[:4]
+        plan['services'] = list(dict.fromkeys(['docker'] + [s for s in plan['services'] if s not in DOCKER]))[:3]
     return plan, ms
 
 

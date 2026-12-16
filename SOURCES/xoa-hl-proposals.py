@@ -114,7 +114,9 @@ def validate(spec, snapshot, now, max_age=30):
 
 def valid_software(value, rule):
     props = rule['properties']
-    if not isinstance(value, dict) or set(value) != set(rule['required']) or value['family'] not in props['family']['enum']:
+    if not isinstance(value, dict) or not set(rule['required']) <= set(value) <= set(props) or value['family'] not in props['family']['enum']:
+        raise Rejected('invalid_schema')
+    if 'upgrade' in value and type(value['upgrade']) is not bool:
         raise Rejected('invalid_schema')
     for key in ('packages', 'services'):
         items = value[key]
@@ -162,8 +164,9 @@ def resource_ids(spec, snapshot):
 
 
 class Proposals:
-    def __init__(self, database, *, daily_quota=10, ttl=300, clock=time.time):
-        if type(daily_quota) is not int or daily_quota < 1 or not 1 <= ttl <= 3600:
+    # daily_quota=None (the default) means no daily approval limit.
+    def __init__(self, database, *, daily_quota=None, ttl=300, clock=time.time):
+        if (daily_quota is not None and (type(daily_quota) is not int or daily_quota < 1)) or not 1 <= ttl <= 3600:
             raise ValueError('invalid proposal policy')
         path = Path(database)
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -224,6 +227,9 @@ class Proposals:
         day = int(now // 86400) * 86400
         return self.db.execute("SELECT count(*) FROM audit WHERE owner=? AND event IN ('approved_dry_run','approved') AND at>=? AND at<?", (owner, day, day + 86400)).fetchone()[0]
 
+    def over_quota(self, owner, now):
+        return self.quota is not None and self.used(owner, now) >= self.quota
+
     def public(self, row):
         live = row['mode'] == 'live'
         result = {'id': row['id'], 'spec': json.loads(row['spec']), 'digest': row['digest'],
@@ -259,7 +265,7 @@ class Proposals:
             # Inventory is read before this transaction. Cancellation may have
             # committed while that read/validation was in flight.
             self.assert_turn(owner, session, turn_id, request)
-            if self.used(owner, now) >= self.quota:
+            if self.over_quota(owner, now):
                 failure = 'daily_quota'
             pending = self.db.execute("SELECT count(*) FROM proposals WHERE owner=? AND status='pending' AND expires>?", (owner, now)).fetchone()[0]
             if pending >= 10 and not replaces:
@@ -311,7 +317,7 @@ class Proposals:
                 self.db.execute("UPDATE proposals SET status='rejected' WHERE id=?", (ident,))
                 self.event(owner, session, ident, 'rejected', {'digest': row['digest']})
             else:
-                if self.used(owner, now) >= self.quota:
+                if self.over_quota(owner, now):
                     failure = 'daily_quota'
                 else:
                     try:
@@ -403,17 +409,20 @@ class Proposals:
             if row['request'] != request:
                 raise Rejected('turn_unavailable')
 
-    def begin_turn(self, owner, session, request):
+    def begin_turn(self, owner, session, request, decision=None):
         """Trusted supervisor only: replace this conversation's active turn."""
         self.actor(owner, session)
         if not isinstance(request, str) or not 0 < len(request) <= 16384:
             raise Rejected('invalid_request')
+        # The engine's reasons, kept so an administrator's test can be reviewed later.
+        if decision is not None and (not isinstance(decision, dict) or len(canonical(decision)) > 8192):
+            raise Rejected('invalid_decision')
         turn_id = secrets.token_urlsafe(32)
         with self.transaction():
             self._invalidate(owner, session, 'new_request')
             self.db.execute('INSERT INTO turns VALUES(?,?,?,?,?,1) ON CONFLICT(owner,session) DO UPDATE SET id=excluded.id,request=excluded.request,expires=excluded.expires,active=1',
                             (owner, session, turn_id, request, self.clock() + self.ttl))
-            self.event(owner, session, None, 'turn_started', {'turn_id': turn_id})
+            self.event(owner, session, None, 'turn_started', {'turn_id': turn_id, 'request': request, 'decision': decision})
         return turn_id
 
     def revoke_turn(self, owner, session, turn_id, reason='cancelled'):

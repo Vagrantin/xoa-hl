@@ -57,7 +57,7 @@ class FakeLaya:
                 for key, q in questions.items()}, 5
 
 
-def plan(text, reading, laya=None):
+def plan(text, reading, laya=None, **extra):
     original = slm.extract
     calls = []
 
@@ -69,7 +69,7 @@ def plan(text, reading, laya=None):
     engine.slm_module.extract = fake
     try:
         message = {'request': text, 'locale': 'en', 'inventory': inventory(), 'previous': None, 'laya': {}, 'pending': None,
-                   'proposal_pending': False, 'slm': {'url': 'http://127.0.0.1:9'}}
+                   'proposal_pending': False, 'slm': {'url': 'http://127.0.0.1:9'}, **extra}
         return engine.plan(message, laya_factory=laya or FakeLaya()), calls
     finally:
         engine.slm_module.extract = original
@@ -429,6 +429,91 @@ class Client(unittest.TestCase):
             slm.extract(client, 'x', [{'name': 'debian-13-cloud'}])
         with self.assertRaises(slm.SlmUnavailable):
             slm.Slm({'url': 'http://192.168.0.15:8443'})
+
+
+class LayaWith:
+    """Laya answering 'other' with a given confidence, like the 2026-12-16 test (0.63)."""
+    def __init__(self, p):
+        self.p = p
+
+    def __call__(self, config):
+        return self
+
+    def predict(self, state, questions):
+        return {key: {'choice': 'other', 'p': self.p, 'runner_up': 'create'} if key == 'intent'
+                else {'choice': list(q['criteria'])[0], 'p': 0.9, 'runner_up': None} for key, q in questions.items()}, 5
+
+
+DOCKER_ALMA = {'intent': 'create', 'template': 'almalinux-9-cloud', 'size': 'unspecified', 'packages': ['docker'],
+               'services': ['docker'], 'ports': []}
+
+
+class AdministratorTest20261216(unittest.TestCase):
+    """The administrator's own test: a misspelt OS, "up to date", Docker, then "ok, create a new one"."""
+
+    def test_misspelt_os_up_to_date_with_docker_is_planned(self):
+        result, _ = plan('alamalinux LTS up to date with docker', DOCKER_ALMA, laya=LayaWith(0.63))
+        self.assertEqual(result['kind'], 'proposal', result['text'])
+        spec = result['spec']
+        self.assertEqual(spec['template'], 'almalinux-9-cloud')
+        self.assertEqual(spec['software']['packages'], ['docker'])
+        self.assertIs(spec['software']['upgrade'], True)
+        self.assertEqual(spec['disk_gb'], 20)
+        self.assertIn('"alamalinux" as AlmaLinux', result['text'])
+        self.assertIn('upgrade all packages', result['text'])
+        self.assertEqual(proposals.validate(spec, inventory(), time.time())['software']['upgrade'], True)
+
+    def test_laya_needs_high_confidence_against_an_slm_creation(self):
+        result, _ = plan('a box for the team, up to date', {**WEB, 'template': 'debian-13-cloud'}, laya=LayaWith(0.63))
+        self.assertEqual(result['kind'], 'proposal')
+        result, _ = plan('a box for the team', {**WEB, 'template': 'none'}, laya=LayaWith(0.9))
+        self.assertEqual(result['kind'], 'refusal')
+
+    def test_vague_request_asks_instead_of_a_model_guess(self):
+        result, _ = plan('ok, create a new one.', {**WEB, 'packages': [], 'services': [], 'ports': []})
+        self.assertEqual(result['kind'], 'clarify')
+        self.assertEqual(result['decisions']['rule'], 'vague_request')
+
+    def test_create_after_a_refusal_builds_the_refused_request(self):
+        result, _ = plan('ok, create a new one.', DOCKER_ALMA, refused='alamalinux LTS up to date with docker')
+        self.assertEqual(result['kind'], 'proposal', result['text'])
+        self.assertEqual(result['spec']['template'], 'almalinux-9-cloud')
+        self.assertTrue(result['decisions']['follow_up'])
+        # Without a refusal before it, the same words name nothing.
+        result, _ = plan('ok, create a new one.', {**DOCKER_ALMA, 'packages': [], 'services': []})
+        self.assertEqual(result['kind'], 'clarify')
+
+    def test_follow_up_never_turns_an_action_into_a_build(self):
+        # An action word keeps the guards: the model's "other" for a mixed request still refuses.
+        result, _ = plan('delete it and create a new one', {**DOCKER_ALMA, 'intent': 'other'}, refused='stop the alma VM')
+        self.assertEqual(result['kind'], 'refusal')
+        self.assertNotIn('follow_up', result['decisions'])
+
+    def test_spelling_needs_one_edit_and_skips_short_words(self):
+        self.assertEqual(engine.spelled('debain and fedroa')[0], 'debian and fedora')
+        for text in ('a window for backups', 'median', 'rocky', 'almalinux'):
+            self.assertEqual(engine.spelled(text), (text, []))
+
+    def test_docker_is_one_entry_and_the_family_engine(self):
+        self.assertEqual(agent.software({'template': 'almalinux-9-cloud', 'software': {'family': 'rhel', 'packages': ['docker']}})['packages'], ['docker-ce'])
+        self.assertEqual(agent.software({'template': 'fedora-45-cloud', 'software': {'family': 'rhel', 'packages': ['docker']}})['packages'], ['moby-engine'])
+        self.assertEqual(agent.software({'template': 'debian-13-cloud', 'software': {'family': 'debian', 'packages': ['docker']}})['packages'], ['docker.io'])
+        spec = {'name': 'd-01', 'template': 'almalinux-9-cloud', 'vcpus': 2, 'memory_mb': 2048, 'disk_gb': 20,
+                'software': {'family': 'rhel', 'packages': ['docker'], 'services': ['docker'], 'ports': [], 'hard_ports': [], 'upgrade': True}}
+        config = json.loads(agent.cloud_config(spec, agent.software(spec), 'ssh-ed25519 AAAAbuild', 'P', 'ssh-ed25519 AAAAhost', [], None).split('\n', 1)[1])
+        self.assertEqual(config['packages'], ['docker-ce'])
+        self.assertTrue(config['package_upgrade'])
+        self.assertTrue(config['yum_repos']['docker-ce-stable']['gpgcheck'])
+        self.assertTrue(config['yum_repos']['docker-ce-stable']['baseurl'].startswith('https://download.docker.com/'))
+        self.assertEqual(config['runcmd'][-1], ['systemctl', 'enable', '--now', 'docker'])
+        self.assertNotIn('yum_repos', json.loads(agent.cloud_config(SPEC, agent.software(SPEC), 'ssh-ed25519 AAAAb', 'P', 'ssh-ed25519 AAAAh', [], None).split('\n', 1)[1]))
+
+
+class DockerNames(Client):
+    def test_docker_spellings_become_one_package_and_service(self):
+        self.answer({**WEB, 'template': 'almalinux-9-cloud', 'packages': ['docker-ce', 'docker-compose', 'git'], 'services': ['docker', 'docker-compose']})
+        value, _ = slm.extract(slm.Slm({'url': self.url}), 'docker', [{'name': 'almalinux-9-cloud', 'family': 'rhel'}])
+        self.assertEqual((value['packages'], value['services']), (['docker', 'git'], ['docker']))
 
 
 if __name__ == '__main__':

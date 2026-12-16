@@ -55,6 +55,18 @@ OS_NAMES = [
     ('flatcar', 'Flatcar', r'flatcar'), ('talos', 'Talos Linux', r'\btalos\b'), ('slackware', 'Slackware', r'slackware'),
     ('macos', 'macOS', r'mac ?os|\bos ?x\b|macintosh'),
 ]
+# Misspelt OS names one edit away ("alamalinux"). Short names and "windows" ("window") collide with words.
+SPELLING = {'almalinux': 'AlmaLinux', 'opensuse': 'openSUSE', 'archlinux': 'Arch Linux', 'ubuntu': 'Ubuntu',
+            'debian': 'Debian', 'fedora': 'Fedora', 'centos': 'CentOS', 'alpine': 'Alpine Linux'}
+# "Up to date" asks for a full package upgrade at first boot.
+UPGRADE = re.compile(r'up[ -]to[ -]date|fully (?:updated|patched|upgraded)|(?:latest|all) (?:updates|patches)|\bupdated\b|\bpatched\b'
+                     r'|à jour|最新|アップデート済')
+# Words that say "make a VM" without saying which one; a request of only these names no template.
+FILLER = {'create', 'one', 'please', 'want', 'need', 'another', 'build', 'make', 'deploy', 'spin', 'provision', 'setup',
+          'set', 'give', 'some', 'can', 'you', 'could', 'would', 'like', 'now', 'ahead', 'okay', 'yes', 'sure', 'then',
+          'virtual', 'thanks', 'just', 'créer', 'crée', 'cree', 'creer', 'une', 'nouvelle', 'nouveau', 'virtuelle', 'veux',
+          'voudrais', 'besoin', 'oui', 'merci', 'autre', 'peux', 'pour', 'moi'}
+DOCKER_DISK_GB = 20
 # Licensed for other hardware only: refused even with a template.
 NOT_ALLOWED_OS = {'macos'}
 # XCP-ng runs x86 guests only. Label, pattern.
@@ -106,7 +118,10 @@ UNIT_GIB = {'tib': 1024, 'tb': 1024, 'テラ': 1024, 'gib': 1, 'gb': 1, 'go': 1,
 
 TEXT = {
     'en': {
-        'refusal': 'I can only prepare new virtual machines. I cannot change, start, stop or delete existing ones.',
+        'refusal': 'I can only prepare new virtual machines. I cannot change, start, stop or delete existing ones. To get a new machine, say so, for example: "create a new Debian VM with nginx".',
+        'spelling': 'I read "{word}" as {os}.',
+        'upgrade': 'upgrade all packages to their latest versions at first boot',
+        'disk_docker': '{disk} GiB disk (raised for Docker images)',
         'confirm': 'Building the VM now.',
         'nothing_pending': 'Nothing is waiting to be built. Describe the VM you need.',
         'start_later': 'no host has that much free memory right now, so it cannot start yet',
@@ -153,7 +168,10 @@ TEXT = {
         'slm_down': 'The local language model did not answer, so I used explicit details and the decision model only.',
     },
     'fr': {
-        'refusal': "Je peux seulement préparer de nouvelles machines virtuelles. Je ne peux pas modifier, démarrer, arrêter ou supprimer une VM existante.",
+        'refusal': "Je peux seulement préparer de nouvelles machines virtuelles. Je ne peux pas modifier, démarrer, arrêter ou supprimer une VM existante. Pour une nouvelle machine, dites-le, par exemple : « crée une nouvelle VM Debian avec nginx ».",
+        'spelling': "J'ai lu « {word} » comme {os}.",
+        'upgrade': 'mettre à jour tous les paquets au premier démarrage',
+        'disk_docker': 'disque de {disk} Gio (augmenté pour les images Docker)',
         'confirm': 'Je crée la VM maintenant.',
         'nothing_pending': "Rien n'attend d'être créé. Décrivez la VM dont vous avez besoin.",
         'start_later': "aucun hôte n'a autant de mémoire libre pour l'instant, elle ne pourra pas encore démarrer",
@@ -200,7 +218,10 @@ TEXT = {
         'slm_down': "Le modèle de langage local n'a pas répondu : j'ai utilisé les détails explicites et le modèle de décision seulement.",
     },
     'ja': {
-        'refusal': '新しい仮想マシンの準備のみ行えます。既存の VM の変更、起動、停止、削除はできません。',
+        'refusal': '新しい仮想マシンの準備のみ行えます。既存の VM の変更、起動、停止、削除はできません。新しいマシンが必要な場合は、例えば「nginx 入りの新しい Debian VM を作って」と書いてください。',
+        'spelling': '「{word}」を {os} と解釈しました。',
+        'upgrade': '初回起動時にすべてのパッケージを最新に更新',
+        'disk_docker': 'ディスク {disk} GiB（Docker イメージ用に拡大）',
         'confirm': 'VM を作成します。',
         'nothing_pending': '作成待ちの VM はありません。必要な VM を説明してください。',
         'start_later': '現在その空きメモリを持つホストがないため、まだ起動できません',
@@ -329,6 +350,35 @@ def parse_request(text):
     if name and slug(name.group(1)):
         found['name'] = slug(name.group(1))
     return found
+
+
+def one_edit(a, b):
+    """True when b is a with one letter added, removed, changed or two neighbours swapped."""
+    if a == b or abs(len(a) - len(b)) > 1:
+        return False
+    if len(a) == len(b):
+        diff = [i for i in range(len(a)) if a[i] != b[i]]
+        return len(diff) == 1 or (len(diff) == 2 and diff[1] == diff[0] + 1 and a[diff[0]] == b[diff[1]] and a[diff[1]] == b[diff[0]])
+    short, long_ = sorted((a, b), key=len)
+    return any(long_[:i] + long_[i + 1:] == short for i in range(len(long_)))
+
+
+def spelled(text):
+    """Text with misspelt OS names corrected, and the (word, OS label) pairs that were corrected."""
+    fixes = []
+    def fix(match):
+        right = next((name for name in SPELLING if one_edit(match.group(0), name)), None)
+        if right:
+            fixes.append((match.group(0), SPELLING[right]))
+        return right or match.group(0)
+    return re.sub(r'(?<![\w-])[a-z]{6,}(?![\w-])', fix, text), fixes
+
+
+def vague(text):
+    """No OS, purpose or other content word: only "create a new one" and similar."""
+    if re.search(r'[\u3040-\u9fff]', text):
+        return False
+    return not (tokens(text) - FILLER - {'machine', 'new'})
 
 
 def is_confirm(text):
@@ -550,6 +600,7 @@ def plan(message, laya_factory=Laya):
     pending = message.get('pending') if isinstance(message.get('pending'), dict) else None
     if pending and not (isinstance(pending.get('request'), str) and isinstance(pending.get('options'), list)):
         pending = None
+    text, fixes = spelled(text)
     bare = re.sub(r'[\s!.。！、,]+$', '', text)
     if is_confirm(text) or (previous and bare in CONFIRM_ONLY):
         if previous and message.get('proposal_pending') is True:
@@ -563,9 +614,17 @@ def plan(message, laya_factory=Laya):
     if not templates:
         return {'kind': 'no_template', 'text': words['no_template'], 'decisions': {}}
     by_name = {t['name']: t for t in templates}
-    if any(has_word(text, word) for word in ACTION_WORDS) and not any(has_word(text, word) for word in STRONG_CREATE):
+    # "Create a new one" right after a refusal: the refused request says what to build.
+    refused = message.get('refused') if isinstance(message.get('refused'), str) and message.get('refused') else None
+    follow_up = bool(refused) and not pending and any(has_word(text, word) for word in STRONG_CREATE) \
+        and not any(has_word(text, word) for word in ACTION_WORDS) and vague(text)
+    if follow_up:
+        earlier, more = spelled(normalize(refused[:8192]).strip())
+        text, raw, fixes = earlier + '\n' + text, refused[:8192] + '\n' + raw, more + fixes
+    if not follow_up and any(has_word(text, word) for word in ACTION_WORDS) and not any(has_word(text, word) for word in STRONG_CREATE):
         return {'kind': 'refusal', 'text': words['refusal'], 'decisions': {'rule': 'existing_vm_action'}}
     answer = text
+    notes = [words['spelling'].format(word=word, os=label) for word, label in fixes]
     if pending:
         # Facts from the original request, overridden by anything stated in the answer.
         text = normalize(pending['request'][:16384]).strip() + '\n' + answer
@@ -573,7 +632,6 @@ def plan(message, laya_factory=Laya):
         facts = {**parse_request(normalize(pending['request'][:16384])), **parse_request(answer)}
     else:
         facts = parse_request(text)
-    notes = []
     # Fixed rules before any model: x86 only, and a named OS must have its own template.
     arch = foreign_arch(text)
     if arch:
@@ -623,9 +681,18 @@ def plan(message, laya_factory=Laya):
         elif reading:
             decisions['slm'], decisions['slm_ms'] = reading, slm_ms
             # Any guard saying "not a creation" refuses: the SLM here, Laya and the verb rule elsewhere.
-            if reading['intent'] == 'other' and not pending:
+            if reading['intent'] == 'other' and not pending and not follow_up:
                 return {'kind': 'refusal', 'text': words['refusal'], 'decisions': decisions}
+    if follow_up:
+        decisions['follow_up'] = True
     slm_template = reading['template'] if reading and reading['template'] in by_name else None
+    # A request naming nothing ("create a new one"): ask, never let the model pick at random.
+    if slm_template and not wanted and not named_template and not matched_template and len(templates) > 1 \
+            and not (reading.get('packages')) and vague(text):
+        decisions['rule'] = 'vague_request'
+        options = sorted(t['name'] for t in templates)
+        return {'kind': 'clarify', 'options': options, 'decisions': decisions,
+                'text': ' '.join(notes + [words['clarify_template'].format(names=', '.join(options))])}
     need_template = not correction and not named_template and not slm_template and not matched_template and len(templates) > 1
     need_size = not correction and not reading and not {'vcpus', 'memory_mb', 'size_word'} & set(facts)
     # An answer to our own template question already has a create intent; Laya checks intent even when the SLM answered.
@@ -638,7 +705,9 @@ def plan(message, laya_factory=Laya):
             decisions['laya_error'] = str(exc) if isinstance(exc, LayaUnavailable) else 'laya_unavailable'
             notes.append(words['laya_down'])
     intent = answers.get('intent')
-    if intent and intent['choice'] == 'other' and intent['p'] >= 0.5 and not named_template and not matched_template:
+    # Laya alone refuses at 0.5; against an SLM "create" reading it needs 0.85 (it read "up to date" as a change).
+    needed = 0.85 if reading and reading['intent'] == 'create' else 0.5
+    if intent and intent['choice'] == 'other' and intent['p'] >= needed and not named_template and not matched_template and not follow_up:
         return {'kind': 'refusal', 'text': words['refusal'], 'decisions': decisions}
     lines = []
     # Template
@@ -700,8 +769,11 @@ def plan(message, laya_factory=Laya):
     # Disk: never smaller than the template disk.
     template_gb = int(math.ceil(template['disks'][0]['size_bytes'] / 1024 ** 3)) or 1
     disk_gb = facts.get('disk_gb', previous['disk_gb'] if correction else template_gb)
+    wanted_packages = (previous.get('software') or {}).get('packages', []) if correction else (reading or {}).get('packages') or []
     if disk_gb < template_gb:
         disk_gb = template_gb; lines.append(words['disk_raised'].format(disk=disk_gb))
+    elif template.get('cloud') and 'docker' in wanted_packages and 'disk_gb' not in facts and disk_gb < DOCKER_DISK_GB:
+        disk_gb = DOCKER_DISK_GB; lines.append(words['disk_docker'].format(disk=disk_gb))
     else:
         lines.append(words['disk'].format(disk=disk_gb))
     # Network: named, kept, management, then first by name among reachable ones.
@@ -747,12 +819,17 @@ def plan(message, laya_factory=Laya):
     software = None
     if template.get('cloud'):
         if correction and isinstance(previous.get('software'), dict):
-            software = previous['software']
+            software = dict(previous['software'])
         else:
             found = reading or {'packages': [], 'services': [], 'ports': []}
             software = {'family': template['cloud'], 'packages': found['packages'], 'services': found['services'],
                         'ports': found['ports'], 'hard_ports': explicit_ports(raw, found['ports'])}
+        # Windows Update takes hours: only Linux families upgrade at first boot.
+        if template['cloud'] != 'windows' and UPGRADE.search(text):
+            software['upgrade'] = True
         spec['software'] = software
+        if software.get('upgrade'):
+            lines.append(words['upgrade'])
         if software['packages']:
             lines.append(words['software'].format(packages=', '.join(software['packages'])))
         checks = ['service ' + s for s in software['services']] + ['port %d' % p for p in software['ports']]

@@ -125,6 +125,21 @@ class ProposalTests(unittest.TestCase):
             results = list(pool.map(approve, [a['id'], b['id']]))
         self.assertCountEqual(results, ['approved_dry_run', 'daily_quota'])
 
+    def test_no_daily_approval_limit_by_default(self):
+        for index in range(12):
+            plan = self.plan(name='plan-%02d' % index)
+            self.assertEqual(self.store.decide('user-a', 'session-a', plan['id'], 'approve', self.snapshot())['status'], 'approved_dry_run')
+        with self.assertRaises(ValueError):
+            m.Proposals(self.path, daily_quota=0)
+
+    def test_turn_audit_keeps_request_and_engine_reasons(self):
+        self.store.begin_turn('user-a', 'session-a', 'alma with docker', {'kind': 'refusal', 'laya': {'intent': {'choice': 'other', 'p': 0.63}}})
+        detail = json.loads(self.store.db.execute("SELECT detail FROM audit WHERE event='turn_started' ORDER BY seq DESC").fetchone()[0])
+        self.assertEqual((detail['request'], detail['decision']['kind']), ('alma with docker', 'refusal'))
+        for bad in ('text', {'x': 'y' * 9000}):
+            with self.assertRaisesRegex(m.Rejected, 'invalid_decision'):
+                self.store.begin_turn('user-a', 'session-a', 'r', bad)
+
     def test_private_file_contract(self):
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
         with tempfile.TemporaryDirectory() as other:

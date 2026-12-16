@@ -62,8 +62,8 @@ It cannot be refreshed by a worker or reused after cancellation.
 - Rejects replay, expiry, changed capacity, stale facts or exhausted per-user/day
   quota. Approval validation uses a new trusted snapshot at decision time.
 - Records `approved_dry_run` or `rejected`. It never starts a VM or calls another
-  tool. Default quota is ten dry-run approvals per UTC day; policy is explicit
-  and configurable by the trusted caller. At most ten unexpired pending plans
+  tool. There is no daily approval quota by default (since 2026-12-16); a trusted
+  caller can set one (`daily_quota`). At most ten unexpired pending plans
   are allowed per owner.
 
 `propose(..., replaces=old_id)` cancels the old pending plan and creates a new ID

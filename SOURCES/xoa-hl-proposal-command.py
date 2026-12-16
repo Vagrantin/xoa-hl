@@ -21,12 +21,13 @@ def execute(message, store):
     extra = {'begin': {'request'}, 'revoke': {'turn_id', 'reason'}, 'get': {'id'},
              'decide': {'id', 'decision', 'snapshot'}, 'propose': {'turn_id', 'request', 'spec', 'snapshot', 'live', 'replaces'},
              'complete': {'id', 'vm_id', 'error'}, 'build': {'id', 'event', 'detail'}}.get(action)
-    if extra is None or set(message) != {'owner', 'session', 'action'} | extra:
+    optional = {'decision'} if action == 'begin' else set()
+    if extra is None or not {'owner', 'session', 'action'} | extra <= set(message) <= {'owner', 'session', 'action'} | extra | optional:
         raise ValueError('invalid command')
     owner, session = message['owner'], message['session']
     store.actor(owner, session)
     if action == 'begin':
-        return {'turn_id': store.begin_turn(owner, session, message['request'])}
+        return {'turn_id': store.begin_turn(owner, session, message['request'], message.get('decision'))}
     if action == 'revoke':
         changed = store.revoke_turn(owner, session, message['turn_id'], message['reason'])
         return {'revoked': changed}

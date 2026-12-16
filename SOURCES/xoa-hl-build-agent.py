@@ -59,12 +59,25 @@ OPENRC = {'state': 'if rc-service "$s" status >/dev/null 2>&1; then echo active;
 INIT = {'alpine': OPENRC}
 # Fixed first-time setup some server packages need before their service can start. Never from a model.
 SETUP = {('rhel', 'postgresql-server'): 'postgresql-setup --initdb',
+         # Docker compose names vary by release: best effort, the engine alone passes the checks.
+         ('debian', 'docker.io'): 'export DEBIAN_FRONTEND=noninteractive; apt-get install -y -q docker-compose-v2 || apt-get install -y -q docker-compose || true',
+         ('rhel', 'docker-ce'): 'dnf -y -q install docker-compose-plugin || true',
+         ('rhel', 'moby-engine'): 'dnf -y -q install docker-compose || true',
+         ('suse', 'docker'): 'zypper --non-interactive install docker-compose || true',
+         ('arch', 'docker'): 'pacman -S --noconfirm --needed docker-compose || true',
+         ('alpine', 'docker'): 'apk add docker-cli-compose || true',
          # runuser needs no login shell; C.UTF-8 exists without locale-gen.
          ('arch', 'postgresql'): 'runuser -u postgres -- initdb --locale=C.UTF-8 --encoding=UTF8 -D /var/lib/postgres/data'}
 # Distributions where the plain name is only the client: the server package replaces it.
 SERVER_PACKAGES = {'rhel': {'postgresql': 'postgresql-server', 'mariadb': 'mariadb-server', 'mysql': 'mysql-server'},
                    'suse': {'postgresql': 'postgresql-server'}}
 FAMILIES = set(PACKAGES) | {'windows'}
+# Docker engine package per family. Fedora is in the rhel family but packages its own engine.
+DOCKER = {'debian': 'docker.io', 'rhel': 'docker-ce', 'fedora': 'moby-engine', 'suse': 'docker', 'arch': 'docker', 'alpine': 'docker'}
+# EL distributions have no Docker engine: Docker's own repository, signed, added before the package install.
+DOCKER_REPO = {'docker-ce-stable': {'name': 'Docker CE stable', 'enabled': True, 'gpgcheck': True,
+                                   'baseurl': 'https://download.docker.com/linux/rhel/$releasever/$basearch/stable',
+                                   'gpgkey': 'https://download.docker.com/linux/rhel/gpg'}}
 
 # Windows: cloudbase-init runs this PowerShell user-data; features stand in for packages.
 # Every inserted value is validated first: names by NAME, ports as integers, keys by SSH_KEY, address as IPv4.
@@ -233,10 +246,14 @@ def software(spec):
     ports = value.get('ports', [])
     if not isinstance(ports, list) or len(ports) > 3 or not all(type(p) is int and 1 <= p <= 65535 for p in ports):
         raise ValueError('invalid ports')
-    servers = SERVER_PACKAGES.get(family, {})
+    servers = dict(SERVER_PACKAGES.get(family, {}))
+    flavour = 'fedora' if family == 'rhel' and str(spec.get('template', '')).startswith('fedora') else family
+    if flavour in DOCKER:
+        servers['docker'] = DOCKER[flavour]
     packages = list(dict.fromkeys(servers.get(p, p) for p in names(value.get('packages', []), 4)))
     return {'family': family, 'packages': packages, 'services': names(value.get('services', []), 3),
-            'ports': ports, 'hard_ports': [p for p in value.get('hard_ports', []) if p in ports]}
+            'ports': ports, 'hard_ports': [p for p in value.get('hard_ports', []) if p in ports],
+            'upgrade': value.get('upgrade') is True and family != 'windows'}
 
 
 def job_dir(job_id, create=False):
@@ -273,13 +290,16 @@ def cloud_config(spec, sw, build_key, host_private, host_public, admin_keys, app
                               # Alpine sshd has no PAM and refuses "!" (locked) accounts; "*" still allows no password.
                               **({'lock_passwd': False, 'hashed_passwd': '*'} if sw['family'] == 'alpine' else {'lock_passwd': True})}],
         # Alpine cloud images lack sudo, which the build account needs.
-        'package_update': bool(sw['packages']) or sw['family'] == 'alpine',
+        'package_update': bool(sw['packages']) or sw['family'] == 'alpine' or sw['upgrade'],
+        'package_upgrade': sw['upgrade'],
         'packages': sw['packages'] + (['sudo'] if sw['family'] == 'alpine' else []),
         'runcmd': [['sh', '-c', SETUP[(sw['family'], p)]] for p in sw['packages'] if (sw['family'], p) in SETUP]
                   + [command for service in sw['services'] for command in init(sw)['runcmd'](service)],
     }
     if admin_keys:
         config['ssh_authorized_keys'] = admin_keys
+    if 'docker-ce' in sw['packages']:
+        config['yum_repos'] = DOCKER_REPO
     # Units present before the install, so the checks can name the services the install added.
     base = '[ -e %s ] || { %s; } | sort > %s' % (UNITS_BASE, init(sw)['units'], UNITS_BASE)
     config['bootcmd'] = [['sh', '-c', base]] + ([['sh', '-c', hello]] if appliance else [])

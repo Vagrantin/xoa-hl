@@ -120,6 +120,10 @@
           "maxItems": 3,
           "uniqueItems": true
         },
+        "upgrade": {
+          "type": "boolean",
+          "description": "Upgrade every package to its latest version at first boot (Linux families)."
+        },
         "hard_ports": {
           "type": "array",
           "items": {
