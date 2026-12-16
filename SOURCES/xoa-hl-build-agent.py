@@ -59,7 +59,8 @@ OPENRC = {'state': 'if rc-service "$s" status >/dev/null 2>&1; then echo active;
 INIT = {'alpine': OPENRC}
 # Fixed first-time setup some server packages need before their service can start. Never from a model.
 SETUP = {('rhel', 'postgresql-server'): 'postgresql-setup --initdb',
-         ('arch', 'postgresql'): "su - postgres -c 'initdb -D /var/lib/postgres/data'"}
+         # runuser needs no login shell; C.UTF-8 exists without locale-gen.
+         ('arch', 'postgresql'): 'runuser -u postgres -- initdb --locale=C.UTF-8 --encoding=UTF8 -D /var/lib/postgres/data'}
 # Distributions where the plain name is only the client: the server package replaces it.
 SERVER_PACKAGES = {'rhel': {'postgresql': 'postgresql-server', 'mariadb': 'mariadb-server', 'mysql': 'mysql-server'},
                    'suse': {'postgresql': 'postgresql-server'}}
@@ -114,8 +115,8 @@ try { $max = (Get-PartitionSupportedSize -DriveLetter C).SizeMax; if ($max -gt (
 $features = __FEATURES__
 if ($features.Count -gt 0) {
   if (Get-Command Install-WindowsFeature -ErrorAction SilentlyContinue) {
-    $result = Install-WindowsFeature -Name $features -IncludeManagementTools
-    if (-not $result.Success) { $errors += 'features not installed: ' + ($features -join ', ') }
+    # One call per feature: an unknown name would otherwise block the valid ones.
+    foreach ($f in $features) { try { if (-not (Install-WindowsFeature -Name $f -IncludeManagementTools -ErrorAction Stop).Success) { $errors += "feature $f not installed" } } catch { $errors += "feature $f not installed" } }
   } else {
     foreach ($f in $features) { try { Enable-WindowsOptionalFeature -Online -FeatureName (Resolve-Feature $f) -All -NoRestart -ErrorAction Stop | Out-Null } catch { $errors += "feature $f not installed" } }
   }
@@ -163,8 +164,9 @@ exit 0
 WINDOWS_STEPS = {
     'install': r'''__ALIAS__
 $features = __FEATURES__
-if (Get-Command Install-WindowsFeature -ErrorAction SilentlyContinue) { $ok = (Install-WindowsFeature -Name $features -IncludeManagementTools).Success }
-else { $ok = $true; foreach ($f in $features) { try { Enable-WindowsOptionalFeature -Online -FeatureName (Resolve-Feature $f) -All -NoRestart -ErrorAction Stop | Out-Null } catch { $ok = $false } } }
+$ok = $true
+if (Get-Command Install-WindowsFeature -ErrorAction SilentlyContinue) { foreach ($f in $features) { try { if (-not (Install-WindowsFeature -Name $f -IncludeManagementTools -ErrorAction Stop).Success) { $ok = $false } } catch { $ok = $false } } }
+else { foreach ($f in $features) { try { Enable-WindowsOptionalFeature -Online -FeatureName (Resolve-Feature $f) -All -NoRestart -ErrorAction Stop | Out-Null } catch { $ok = $false } } }
 foreach ($s in __SERVICES__) { Set-Service -Name $s -StartupType Automatic -ErrorAction SilentlyContinue; Start-Service -Name $s -ErrorAction SilentlyContinue }
 if ($ok) { exit 0 } else { 'feature install failed'; exit 1 }
 ''',
@@ -360,7 +362,8 @@ def check_script(sw):
         'echo "@@cloud $({ sudo -n cloud-init status 2>/dev/null || cloud-init status 2>/dev/null; } | sed -n \'s/^status: //p\')"',
         '{ sudo -n cloud-init status --long 2>/dev/null || cloud-init status --long 2>/dev/null; } | grep -iE "error|recoverable" | head -5 | sed "s/^/@@cloudlog /"',
         'grep -iE "^(E:|Error|No match|Unable to locate|Failed)" /var/log/cloud-init-output.log 2>/dev/null | tail -5 | sed "s/^/@@installlog /"',
-        'echo "@@hostname $(hostname)"',
+        # Arch cloud images have no hostname command.
+        'echo "@@hostname $(uname -n)"',
         # An unknown name ("podman-engine") falls back to its stem ("podman") for candidates.
         'for p in %s; do if %s; then echo "@@pkg $p ok"; else echo "@@pkg $p missing"; c=$(%s); [ -n "$c" ] || c=$(p=${p%%%%-*}; %s); '
         'echo "@@alt $p $(echo "$c" | awk \'NF {print length($0), $0}\' | sort -n | cut -d" " -f2 | head -40 | tr "\\n" " ")"; fi; done'

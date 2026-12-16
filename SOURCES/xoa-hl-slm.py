@@ -132,6 +132,20 @@ CLI_TOOLS = {'podman', 'buildah', 'skopeo', 'git', 'ansible', 'ansible-core', 'g
              'helm', 'terraform', 'docker-cli', 'curl', 'wget', 'vim', 'tmux', 'rsync', 'jq'}
 
 
+# Parts of every Windows template, never planned as features or services.
+# Compared without punctuation or a plural "s": "pv-drivers", "pv-driver" and "pvdriver" all match.
+WINDOWS_BASE = {'openssh', 'opensshserver', 'sshd', 'ssh', 'cloudbaseinit', 'cloudbase', 'cloudinit', 'xentool',
+                'xeguestutilitie', 'pvdriver', 'driver', 'sysprep', 'powershell', 'winrm'}
+
+
+def windows_base(name):
+    key = re.sub(r'[^a-z0-9]', '', name.lower())
+    return key in WINDOWS_BASE or key.rstrip('s') in WINDOWS_BASE or key.startswith('windows')
+# IIS is named the same in every language; the model sometimes drops it or uses the product name.
+# ASCII lookarounds: Japanese text puts kana right after "IIS", which \b would not split.
+IIS = re.compile(r'(?<![a-z])iis(?![a-z])', re.I)
+
+
 def extract_schema(template_names):
     return {'type': 'object', 'additionalProperties': False,
             'required': ['intent', 'template', 'size', 'packages', 'services', 'ports'],
@@ -145,12 +159,25 @@ def extract_schema(template_names):
 
 def extract(slm, request, templates):
     """templates: [{'name', 'family', 'description'}]. Returns (plan, ms)."""
-    lines = '\n'.join('- %s (%s): %s' % (t['name'], t.get('family') or 'none', (t.get('description') or t['name'])[:200])
-                      for t in templates)
+    def about(t):
+        text = (t.get('description') or t['name'])[:200]
+        # Windows descriptions list template parts (OpenSSH, drivers) that the model copies as features.
+        return re.split(r'\\?,', text)[0] if t.get('family') == 'windows' else text
+    lines = '\n'.join('- %s (%s): %s' % (t['name'], t.get('family') or 'none', about(t)) for t in templates)
     user = 'Templates:\n%s\n\nRequest:\n%s' % (lines, request[:2000])
     plan, ms = slm.ask(EXTRACT_SYSTEM, user, extract_schema([t['name'] for t in templates]), max_tokens=160)
     if isinstance(plan, dict) and isinstance(plan.get('services'), list):
         plan['services'] = [s for s in plan['services'] if s not in CLI_TOOLS]
+    family = {t['name']: t.get('family') for t in templates}.get(plan.get('template')) if isinstance(plan, dict) else None
+    if family == 'windows' and isinstance(plan.get('packages'), list) and isinstance(plan.get('services'), list):
+        # The template already holds these; the OS name is never a feature.
+        packages = ['web-server' if p.startswith('iis') else p for p in plan['packages']]
+        services = ['w3svc' if s.startswith('iis') else s for s in plan['services']]
+        if IIS.search(request):
+            packages, services = ['web-server'] + packages, ['w3svc'] + services
+            plan['ports'] = sorted(set(plan.get('ports') or []) | {80})[:3]
+        plan['packages'] = list(dict.fromkeys(p for p in packages if not windows_base(p)))[:4]
+        plan['services'] = list(dict.fromkeys(s for s in services if not windows_base(s)))[:3]
     return plan, ms
 
 

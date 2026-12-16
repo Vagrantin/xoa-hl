@@ -390,6 +390,35 @@ class Client(unittest.TestCase):
         value, _ = slm.extract(slm.Slm({'url': self.url}), 'podman', [{'name': 'debian-13-cloud'}])
         self.assertEqual(value['services'], ['nginx'])
 
+    def test_windows_template_parts_are_never_planned(self):
+        self.answer({**WEB, 'template': 'windows-server-2025', 'services': ['w3svc', 'sshd'],
+                     'packages': ['windows-server-2025', 'web-server', 'openssh-server', 'cloudbase-init']})
+        value, _ = slm.extract(slm.Slm({'url': self.url}), 'IIS', [{'name': 'windows-server-2025', 'family': 'windows'}])
+        self.assertEqual((value['packages'], value['services']), (['web-server'], ['w3svc']))
+        # Windows 11 request in Japanese: the model copied the description and named IIS as a service.
+        self.answer({**WEB, 'template': 'windows-11', 'packages': ['windows-server-features', 'open-ssh', 'cloudbase-init', 'sysprep'],
+                     'services': ['iis', 'cloudbase-init'], 'ports': []})
+        value, _ = slm.extract(slm.Slm({'url': self.url}), 'Windows 11 のVMを作ってIISを入れてください',
+                               [{'name': 'windows-11', 'family': 'windows'}])
+        self.assertEqual((value['packages'], value['services'], value['ports']), (['web-server'], ['w3svc'], [80]))
+        for name in ('cloud-init', 'pv-driver', 'PV-Drivers', 'openssh-server', 'windows-server-features'):
+            self.assertTrue(slm.windows_base(name), name)
+        for name in ('web-server', 'dhcp', 'dns', 'fs-fileserver'):
+            self.assertFalse(slm.windows_base(name), name)
+
+    def test_windows_features_install_one_at_a_time(self):
+        spec = {'name': 'ws-01', 'template': 'windows-server-2025',
+                'software': {'family': 'windows', 'packages': ['web-server', 'bogus'], 'services': [], 'ports': []}}
+        sw = agent.software(spec)
+        for script in (agent.windows_script(agent.WINDOWS_USER_DATA, sw), agent.windows_script(agent.WINDOWS_STEPS['install'], sw)):
+            self.assertIn('foreach ($f in $features) { try { if (-not (Install-WindowsFeature -Name $f ', script)
+            self.assertNotIn('Install-WindowsFeature -Name $features', script)
+
+    def test_arch_setup_and_hostname_need_no_login_shell_or_hostname_command(self):
+        self.assertIn('runuser -u postgres -- initdb --locale=C.UTF-8', agent.SETUP[('arch', 'postgresql')])
+        sw = agent.software({'name': 'a', 'software': {'family': 'arch', 'packages': [], 'services': [], 'ports': []}})
+        self.assertIn('@@hostname $(uname -n)', agent.check_script(sw))
+
     def test_schema_violation_truncation_and_remote_urls_are_refused(self):
         client = slm.Slm({'url': self.url})
         self.answer({**WEB, 'template': 'invented'})

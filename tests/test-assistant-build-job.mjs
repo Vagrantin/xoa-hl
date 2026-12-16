@@ -117,6 +117,19 @@ function harness(script, jobSpec = spec) {
   assert.ok(records.some(([event, detail]) => event === 'vm_replaced' && detail.vm_id === 'vm-2'))
 }
 
+// Windows gets a longer reach window before the first repair step.
+{
+  let probes = 0
+  const { job } = harness(message => {
+    if (message.op === 'prepare') return { cloud_config: '#ps1_sysnative\n' }
+    if (message.op === 'probe') { probes++; return probes < 80 ? { phase: 'no_ssh', ip: '192.168.0.80' } : { phase: 'checked', ip: '192.168.0.80', ok: true, checks: [] } }
+    if (message.op === 'plan') return { action: 'give_up', packages: [], services: [] }
+    return {}
+  }, { ...spec, software: { family: 'windows', packages: ['web-server'], services: [], ports: [] } })
+  await job.create(); await job.run()
+  assert.equal(job.view().status, 'ready')
+}
+
 // A VM that never shows an address is given up on once the waits run out, with a bounded number of probes.
 {
   let probes = 0

@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { buildVmCreateParams } from './xoa-hl-vm-create-params.mjs'
 
 const MINUTE = 60000
-export const LIMITS = Object.freeze({ poll: 15000, reachMs: 12 * MINUTE, installMs: 30 * MINUTE, deadlineMs: 50 * MINUTE,
+export const LIMITS = Object.freeze({ poll: 15000, reachMs: 12 * MINUTE, windowsReachMs: 25 * MINUTE, installMs: 30 * MINUTE, deadlineMs: 50 * MINUTE,
   maxSteps: 6, maxSame: 2, maxWait: 3, maxRecreate: 1, maxGrow: 2 })
 const STEPS = new Set(['wait', 'install_packages', 'restart_services', 'reboot_vm', 'grow_memory', 'recreate_vm', 'give_up'])
 const VM_METHODS = new Set(['vm.start', 'vm.restart', 'vm.stop', 'vm.set', 'vm.delete'])
@@ -151,7 +151,9 @@ export function createBuildJob({ proposalId, request, spec: approved, bindings, 
         else if (probe.phase === 'checked') { view.status = 'testing'; view.checks = probe.checks }
         if (probe.phase === 'checked' && probe.ok === true) { await note('passed', { ip: view.ip }); return await finish('ready') }
         const elapsed = clock() - started
-        const patient = WAITING.has(probe.phase) && elapsed < (probe.phase === 'installing' ? LIMITS.installMs : LIMITS.reachMs)
+        // Windows first boot (specialize, cloudbase-init, rename, reboot) takes longer to reach SSH.
+        const reachMs = approved.software?.family === 'windows' ? LIMITS.windowsReachMs : LIMITS.reachMs
+        const patient = WAITING.has(probe.phase) && elapsed < (probe.phase === 'installing' ? LIMITS.installMs : reachMs)
         if (clock() - begin > LIMITS.deadlineMs) return await finish('failed', 'deadline')
         if (patient) { await sleep(LIMITS.poll); continue }
         view.status = 'repairing'
