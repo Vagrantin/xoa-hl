@@ -129,6 +129,7 @@ export function createAssistantPanel({ document, locale = 'en', enabled = false,
       fields.append(node('dt', '', text[key]), node('dd', '', key === 'tags' ? proposal.spec.tags.join(', ') : String(proposal.spec[key])))
     }
     if (proposal.spec.software?.packages?.length) fields.append(node('dt', '', text.software), node('dd', '', proposal.spec.software.packages.join(', ')))
+    if (proposal.spec.software?.upgrade === true) fields.append(node('dt', '', text.updates), node('dd', '', text.upgradeAll))
     // A chat confirmation returns an already-built plan.
     if (proposal.vm_id) fields.append(node('dt', '', text.vm_id), node('dd', '', proposal.vm_id))
     renderBuild(proposal.build); refresh(); schedulePoll(); return true

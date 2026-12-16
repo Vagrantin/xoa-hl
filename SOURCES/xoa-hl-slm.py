@@ -132,6 +132,11 @@ CLI_TOOLS = {'podman', 'buildah', 'skopeo', 'git', 'ansible', 'ansible-core', 'g
              'helm', 'terraform', 'docker-cli', 'curl', 'wget', 'vim', 'tmux', 'rsync', 'jq'}
 
 
+# Generic tools the model adds on its own despite the prompt; kept only when the request names them.
+GENERIC_TOOLS = {'curl', 'wget', 'vim', 'nano', 'git', 'ca-certificates', 'htop', 'tmux', 'jq', 'rsync', 'unzip', 'gnupg',
+                 'net-tools', 'sudo', 'openssh-server', 'openssh', 'bash-completion', 'less'}
+
+
 # Docker in any spelling is one plan entry; the build agent installs the family's engine and compose.
 DOCKER = {'docker', 'docker-ce', 'docker.io', 'docker-engine', 'moby-engine', 'moby', 'docker-compose', 'docker-compose-plugin',
           'docker-compose-v2', 'compose', 'docker-ce-cli', 'containerd', 'containerd.io', 'docker-buildx-plugin'}
@@ -173,6 +178,9 @@ def extract(slm, request, templates):
     plan, ms = slm.ask(EXTRACT_SYSTEM, user, extract_schema([t['name'] for t in templates]), max_tokens=160)
     if isinstance(plan, dict) and isinstance(plan.get('services'), list):
         plan['services'] = [s for s in plan['services'] if s not in CLI_TOOLS]
+    if isinstance(plan, dict) and isinstance(plan.get('packages'), list):
+        asked = request.lower()
+        plan['packages'] = [p for p in plan['packages'] if p not in GENERIC_TOOLS or re.search(r'(?<![\w-])' + re.escape(p) + r'(?![\w-])', asked)]
     family = {t['name']: t.get('family') for t in templates}.get(plan.get('template')) if isinstance(plan, dict) else None
     if family == 'windows' and isinstance(plan.get('packages'), list) and isinstance(plan.get('services'), list):
         # The template already holds these; the OS name is never a feature.

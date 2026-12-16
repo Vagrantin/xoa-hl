@@ -171,3 +171,12 @@ test('a build shows its progress and polls until it ends', async () => {
   assert.ok(polled.every(id => id === live.id))
   ui.panel.destroy()
 })
+
+test('a plan that upgrades every package says so on the card', () => {
+  for (const [upgrade, shown] of [[true, true], [undefined, false]]) {
+    const software = { family: 'rhel', packages: ['docker'], services: ['docker'], ports: [], hard_ports: [], ...(upgrade ? { upgrade } : {}) }
+    const ui = setup(); ui.panel.showProposal(plan({ spec: { ...spec, software } }))
+    assert.equal(ui.document.body.textContent.includes(messages.en.upgradeAll), shown)
+    ui.panel.destroy()
+  }
+})

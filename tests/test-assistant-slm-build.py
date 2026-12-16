@@ -509,10 +509,20 @@ class AdministratorTest20261216(unittest.TestCase):
         self.assertNotIn('yum_repos', json.loads(agent.cloud_config(SPEC, agent.software(SPEC), 'ssh-ed25519 AAAAb', 'P', 'ssh-ed25519 AAAAh', [], None).split('\n', 1)[1]))
 
 
+class GenericTools(Client):
+    def test_generic_tools_only_when_named(self):
+        self.answer({**WEB, 'packages': ['nginx', 'ca-certificates', 'curl', 'vim']})
+        value, _ = slm.extract(slm.Slm({'url': self.url}), 'debain with nginx, up to date', [{'name': 'debian-13-cloud', 'family': 'debian'}])
+        self.assertEqual(value['packages'], ['nginx'])
+        self.answer({**WEB, 'packages': ['nginx', 'curl']})
+        value, _ = slm.extract(slm.Slm({'url': self.url}), 'nginx with curl', [{'name': 'debian-13-cloud', 'family': 'debian'}])
+        self.assertEqual(value['packages'], ['nginx', 'curl'])
+
+
 class DockerNames(Client):
     def test_docker_spellings_become_one_package_and_service(self):
         self.answer({**WEB, 'template': 'almalinux-9-cloud', 'packages': ['docker-ce', 'docker-compose', 'git'], 'services': ['docker', 'docker-compose']})
-        value, _ = slm.extract(slm.Slm({'url': self.url}), 'docker', [{'name': 'almalinux-9-cloud', 'family': 'rhel'}])
+        value, _ = slm.extract(slm.Slm({'url': self.url}), 'docker and git', [{'name': 'almalinux-9-cloud', 'family': 'rhel'}])
         self.assertEqual((value['packages'], value['services']), (['docker', 'git'], ['docker']))
 
 
