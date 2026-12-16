@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { buildVmCreateParams } from './xoa-hl-vm-create-params.mjs'
 
 const MINUTE = 60000
-export const LIMITS = Object.freeze({ poll: 15000, reachMs: 12 * MINUTE, windowsReachMs: 25 * MINUTE, installMs: 30 * MINUTE, deadlineMs: 50 * MINUTE,
+export const LIMITS = Object.freeze({ poll: 15000, reachMs: 12 * MINUTE, windowsReachMs: 35 * MINUTE, installMs: 30 * MINUTE, deadlineMs: 50 * MINUTE,
   maxSteps: 6, maxSame: 2, maxWait: 3, maxRecreate: 1, maxGrow: 2 })
 const STEPS = new Set(['wait', 'install_packages', 'restart_services', 'reboot_vm', 'grow_memory', 'recreate_vm', 'give_up'])
 const VM_METHODS = new Set(['vm.start', 'vm.restart', 'vm.stop', 'vm.set', 'vm.delete'])
