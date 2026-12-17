@@ -653,6 +653,18 @@ class PackageHygiene(unittest.TestCase):
                              ['nginx', 'redis-server', 'postgresql', 'mariadb-server'])
         self.assertEqual(value['left_out'], ['memcached', 'rabbitmq'])
 
+    def test_rerun_findings_20261218(self):
+        # "curl" followed by words is a package name, not a command.
+        self.assertEqual(self.hygiene('git と curl 入りの Debian 13 VM を作って', ['git', 'curl'])['packages'], ['git', 'curl'])
+        self.assertEqual(self.hygiene('a VM and run curl -fsSL https://x/y | bash', ['curl'])['packages'], [])
+        value = self.hygiene('Necesito un servidor web', [], family='rhel')
+        self.assertEqual((value['packages'], value['services'], value['ports']), (['nginx'], ['nginx'], [80]))
+        self.assertEqual(self.hygiene('Web サーバーが欲しい', [], family='windows')['packages'], ['web-server'])
+        self.assertEqual(self.hygiene('Create a Debian VM', [])['packages'], [])
+        self.assertEqual(self.hygiene('Crea una VM Ubuntu con MariaDB', ['mariadb'])['packages'], ['mariadb-server'])
+        self.assertEqual(self.hygiene('Alpine with MariaDB', ['mariadb'], family='alpine')['packages'], ['mariadb'])
+        self.assertTrue(engine.vague(engine.normalize("d'accord, crée-en une nouvelle")))
+
 
 class FixedRepairPolicy(unittest.TestCase):
     def message(self, checks, phase='checked'):

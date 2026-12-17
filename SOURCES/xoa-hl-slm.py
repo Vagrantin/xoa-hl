@@ -225,7 +225,8 @@ def extract(slm, request, templates):
 
 def asked_text(request):
     """The request without shell commands, lower-cased: words inside a command never ask for a package."""
-    return re.sub(r'(?:curl|wget)\s+\S+(?:\s*\|\s*\S+)*', ' ', request.lower())
+    # A command has a URL or path argument: "curl 入りの" or "curl installed" still names curl.
+    return re.sub(r'(?:curl|wget)(?:\s+-\S+)*\s+\S*(?:://|/)\S*(?:\s*\|\s*\S+)*', ' ', request.lower())
 
 
 def says(word, asked):
@@ -266,7 +267,14 @@ def hygiene(plan, request, family):
     # The administrator's word wins: "MariaDB" is never planned as MySQL.
     packages = ['mariadb-server' if p.startswith('mysql') and says('mariadb', asked) and not says('mysql', asked) else p
                 for p in packages]
+    # Server packages by family: Debian and RHEL ship the MariaDB server as mariadb-server.
+    packages = ['mariadb-server' if p == 'mariadb' and family in ('debian', 'rhel') else p for p in packages]
     services = [s for s in plan['services'] if s not in CLI_TOOLS]
+    # A purpose alone ("I need a web server") may get no package from the model: nginx, or IIS.
+    if not packages and any(says(phrase, asked) for phrase in PURPOSE_WORDS['web']):
+        packages = ['web-server' if family == 'windows' else 'nginx']
+        services = ['w3svc'] if family == 'windows' else []
+        plan['ports'] = sorted(set(plan.get('ports') or []) | {80})
     if any(DOCKER_LIKE.search(p) for p in packages) or (says('docker', asked) and any(DOCKER_LIKE.search(s) for s in services)):
         packages = ['docker'] + [p for p in packages if not DOCKER_LIKE.search(p)]
     services = [s for s in services if not DOCKER_LIKE.search(s)]
