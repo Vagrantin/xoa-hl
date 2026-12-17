@@ -17,7 +17,7 @@ function setup(options = {}) {
 }
 const flush = () => new Promise(done => setImmediate(done))
 
-for (const locale of ['en', 'fr', 'ja']) test(`full specification and decision labels in ${locale}`, () => {
+for (const locale of ['en', 'fr', 'ja', 'de', 'es']) test(`full specification and decision labels in ${locale}`, () => {
   const ui = setup({ locale }); assert.equal(ui.panel.showProposal(plan()), true)
   assert.equal(ui.approve.textContent, messages[locale].approve)
   assert.equal(ui.reject.textContent, messages[locale].reject)
@@ -124,7 +124,7 @@ test('connection failure never becomes a successful approval', async () => {
 })
 
 test('locale dictionaries stay complete', () => {
-  for (const locale of ['fr', 'ja']) assert.deepEqual(Object.keys(messages[locale]).sort(), Object.keys(messages.en).sort())
+  for (const locale of ['fr', 'ja', 'de', 'es']) assert.deepEqual(Object.keys(messages[locale]).sort(), Object.keys(messages.en).sort())
 })
 
 test('live proposal says approval creates the VM and shows the created VM', async () => {

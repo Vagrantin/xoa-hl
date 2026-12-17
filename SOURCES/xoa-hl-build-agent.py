@@ -553,6 +553,26 @@ def choices(failures, history):
     return {'packages': list(dict.fromkeys(packages))[:12], 'services': list(dict.fromkeys(pick('service', 'candidates')))[:12]}
 
 
+def fixed_step(failures, history, phase):
+    """The fixed policy when the model fails: the first real candidate for each failed check, or None."""
+    if phase in UNREACHABLE:
+        return {'action': 'wait', 'packages': [], 'services': [], 'reason': 'fixed policy: wait for the machine'}
+    allowed = choices(failures, history)
+    first = lambda kind, field: [f[field][0] for f in failures if f['check'].startswith(kind + ' ') and f.get(field)]
+    packages = [p for p in first('package', 'candidates') if p in allowed['packages']][:4]
+    if packages:
+        return {'action': 'install_packages', 'packages': packages, 'services': [],
+                'reason': 'fixed policy: install the closest available package'}
+    services = [s for s in first('service', 'candidates') if s in allowed['services']][:3]
+    if services:
+        return {'action': 'restart_services', 'packages': [], 'services': services, 'reason': 'fixed policy: restart the service'}
+    providers = [p for p in first('service', 'packages') if p in allowed['packages']][:4]
+    if providers:
+        return {'action': 'install_packages', 'packages': providers, 'services': [],
+                'reason': 'fixed policy: install the package that provides the service'}
+    return None
+
+
 def plan(message):
     spec, history = message['spec'], message.get('history') or []
     software(spec)
@@ -563,7 +583,11 @@ def plan(message):
     try:
         step, ms = slm_module.repair(slm_module.Slm(message.get('slm')), message['request'], spec, failures, history, choices(failures, history))
     except Exception as exc:
-        return {'action': 'give_up', 'reason': 'slm_unavailable', 'refused': str(exc)[:64]}
+        # The same limits and the Laya guard still apply to a fixed step.
+        step, ms = fixed_step(failures, history, message.get('phase')), None
+        if step is None:
+            return {'action': 'give_up', 'reason': 'slm_unavailable', 'refused': str(exc)[:64]}
+        step['fallback'] = str(exc)[:64]
     step['services'] = step['services'] or list(spec.get('software', {}).get('services', []))
     if step['action'] == 'grow_memory':
         step['memory_mb'] = min(spec['memory_mb'] * 2, int(message.get('memory_cap_mb') or 4096))

@@ -20,7 +20,7 @@ function setup(bridge = {}, locale = 'en') {
     approve: document.querySelector('.xoa-assistant__approve'), status: document.querySelector('.xoa-assistant__connection-status') }
 }
 
-for (const locale of ['en', 'fr', 'ja']) test(`request form is localized in ${locale}`, async () => {
+for (const locale of ['en', 'fr', 'ja', 'de', 'es']) test(`request form is localized in ${locale}`, async () => {
   const ui = setup({}, locale)
   assert.equal(ui.send.textContent, messages[locale].send)
   assert.equal(ui.input.getAttribute('aria-label'), messages[locale].requestLabel)

@@ -80,13 +80,13 @@ export function createAssistantPanel({ document, locale = 'en', enabled = false,
     progress.append(node('li', 'xoa-assistant__build-state', text.build[build.status] ?? build.status))
     for (const step of build.steps) {
       let line = fill(text.buildStep[step.kind] ?? step.kind, { action: step.action ?? '' })
-      if (step.refused) line += ' (' + fill(text.buildRefused, { reason: step.refused }) + ')'
+      if (step.refused) line += ' (' + fill(text.buildRefused, { reason: text.buildReasons[step.refused] ?? step.refused }) + ')'
       if (step.reason) line += ' ' + fill(text.buildReason, { reason: step.reason })
       progress.append(node('li', '', line))
     }
     if (build.ip) progress.append(node('li', '', fill(text.buildIp, { ip: build.ip })))
     if (build.terminal && build.admin_access === false) progress.append(node('li', '', text.buildNoKey))
-    if (build.reason) progress.append(node('li', '', fill(text.buildReason, { reason: build.reason })))
+    if (build.reason) progress.append(node('li', '', fill(text.buildReason, { reason: text.buildReasons[build.reason] ?? build.reason })))
   }
   const schedulePoll = () => {
     if (poll !== null || destroyed || !onPoll || !proposal?.build || proposal.build.terminal) return

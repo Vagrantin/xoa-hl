@@ -79,7 +79,7 @@ test('cancel and decide send only the opaque id and decision', async () => {
 })
 
 test('every locale has the page and rejection strings', () => {
-  for (const lang of ['en', 'fr', 'ja']) {
+  for (const lang of ['en', 'fr', 'ja', 'de', 'es']) {
     for (const key of ['pageTitle', 'switchOn', 'switchOff', 'offNotice', 'notInstalled', 'liveNotice', 'created', 'rejectedReason']) assert.ok(messages[lang][key], lang + key)
     assert.deepEqual(Object.keys(messages[lang].reasons).sort(), Object.keys(messages.en.reasons).sort())
   }

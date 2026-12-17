@@ -60,12 +60,16 @@ SPELLING = {'almalinux': 'AlmaLinux', 'opensuse': 'openSUSE', 'archlinux': 'Arch
             'debian': 'Debian', 'fedora': 'Fedora', 'centos': 'CentOS', 'alpine': 'Alpine Linux'}
 # "Up to date" asks for a full package upgrade at first boot.
 UPGRADE = re.compile(r'up[ -]to[ -]date|fully (?:updated|patched|upgraded)|(?:latest|all) (?:updates|patches)|\bupdated\b|\bpatched\b'
-                     r'|à jour|最新|アップデート済')
+                     r'|à jour|最新|アップデート済|aktuellen? updates|allen updates|neuesten stand|aktualisiert'
+                     r'|actualizad[oa]|todos los parches|al día|última versión')
 # Words that say "make a VM" without saying which one; a request of only these names no template.
 FILLER = {'create', 'one', 'please', 'want', 'need', 'another', 'build', 'make', 'deploy', 'spin', 'provision', 'setup',
           'set', 'give', 'some', 'can', 'you', 'could', 'would', 'like', 'now', 'ahead', 'okay', 'yes', 'sure', 'then',
           'virtual', 'thanks', 'just', 'créer', 'crée', 'cree', 'creer', 'une', 'nouvelle', 'nouveau', 'virtuelle', 'veux',
-          'voudrais', 'besoin', 'oui', 'merci', 'autre', 'peux', 'pour', 'moi'}
+          'voudrais', 'besoin', 'oui', 'merci', 'autre', 'peux', 'pour', 'moi',
+          'erstelle', 'erstellen', 'eine', 'einen', 'neue', 'neuen', 'neues', 'bitte', 'möchte', 'brauche', 'ich', 'mir',
+          'mach', 'dann', 'danke', 'noch', 'crea', 'crear', 'una', 'uno', 'nueva', 'nuevo', 'quiero', 'necesito', 'favor',
+          'por', 'otra', 'otro', 'vale', 'gracias', 'puedes', 'luego'}
 DOCKER_DISK_GB = 20
 # Licensed for other hardware only: refused even with a template.
 NOT_ALLOWED_OS = {'macos'}
@@ -80,39 +84,74 @@ FOREIGN_ARCH = [
 
 # Word lists are matched on NFKC, lower-cased text. Japanese entries match as substrings.
 SIZE_WORDS = {
-    'tiny': ['tiny', 'minimal', 'minimum', 'micro', 'minuscule', '極小', '最小'],
+    'tiny': ['tiny', 'minimal', 'minimum', 'micro', 'minuscule', '極小', '最小', 'winzig', 'winzige', 'mínima', 'mínimo', 'diminuta'],
     'small': ['small', 'smaller', 'little', 'light', 'lightweight', 'petit', 'petite', 'léger', 'légère',
-              '小さ', '小型', '軽量', '軽い'],
-    'medium': ['medium', 'standard', 'normal', 'normale', 'moyen', 'moyenne', '普通', '標準', '中くらい', '中程度'],
+              '小さ', '小型', '軽量', '軽い', 'klein', 'kleine', 'kleinen', 'kleiner', 'kleines', 'pequeña', 'pequeño'],
+    'medium': ['medium', 'standard', 'normal', 'normale', 'moyen', 'moyenne', '普通', '標準', '中くらい', '中程度',
+               'mittel', 'mittlere', 'mittelgroß', 'mediana', 'mediano'],
     'large': ['large', 'big', 'bigger', 'beefy', 'powerful', 'heavy', 'huge', 'grand', 'grande', 'gros', 'grosse',
-              'puissant', 'puissante', 'costaud', '大き', '大型', '強力', '高性能', 'パワフル'],
+              'puissant', 'puissante', 'costaud', '大き', '大型', '強力', '高性能', 'パワフル',
+              'groß', 'große', 'großen', 'großer', 'großes', 'leistungsstark', 'enorme', 'potente'],
 }
-MEMORY_WORDS = ['ram', 'memory', 'mem', 'mémoire', 'memoire', 'メモリ']
-DISK_WORDS = ['disk', 'disque', 'storage', 'stockage', 'hdd', 'ssd', 'ディスク', 'ストレージ', '容量']
+MEMORY_WORDS = ['ram', 'memory', 'mem', 'mémoire', 'memoire', 'メモリ', 'arbeitsspeicher', 'memoria']
+DISK_WORDS = ['disk', 'disque', 'storage', 'stockage', 'hdd', 'ssd', 'ディスク', 'ストレージ', '容量', 'festplatte',
+              'speicherplatz', 'disco', 'almacenamiento']
 CREATE_WORDS = ['create', 'build', 'deploy', 'spin up', 'set up', 'setup', 'provision', 'new', 'make',
                 'crée', 'créer', 'creer', 'cree', 'déploie', 'déployer', 'monte', 'nouvelle', 'nouveau',
-                '作', '構築', '用意', '立て', 'デプロイ', '新しい']
+                '作', '構築', '用意', '立て', 'デプロイ', '新しい',
+                'erstelle', 'erstellen', 'erzeuge', 'erzeugen', 'neue', 'neuen', 'neues', 'neuer', 'anlegen', 'baue', 'bauen',
+                'bereitstellen', 'aufsetzen', 'crea', 'crear', 'nueva', 'nuevo', 'despliega', 'desplegar', 'levanta', 'monta',
+                'prepara', 'construye']
+# Actions on existing machines, in every page language. Japanese entries match as substrings.
 ACTION_WORDS = ['stop', 'shut down', 'shutdown', 'restart', 'reboot', 'delete', 'remove', 'destroy', 'migrate', 'snapshot',
-                'resize', 'arrête', 'arrêter', 'éteins', 'éteindre', 'redémarre', 'redémarrer', 'supprime', 'supprimer',
-                'détruis', 'détruire', '停止', '止め', '削除', '消し', '再起動', 'シャットダウン']
-# 'build' or 'make' can be nouns ('the build VM'); only these override an action word.
+                'resize', 'power off', 'turn off', 'wipe', 'erase',
+                'arrête', 'arrêter', 'éteins', 'éteindre', 'redémarre', 'redémarrer', 'supprime', 'supprimer',
+                'détruis', 'détruire', 'migre', 'migrer',
+                'lösche', 'löschen', 'lösch', 'entferne', 'entfernen', 'zerstöre', 'zerstören', 'stoppe', 'stoppen', 'anhalten',
+                'herunter', 'herunterfahren', 'neustart', 'neustarten', 'neu starten', 'migriere', 'migrieren',
+                'elimina', 'eliminar', 'borra', 'borrar', 'suprime', 'suprimir', 'apaga', 'apagar', 'detén', 'deten', 'detener',
+                'reinicia', 'reiniciar', 'destruye', 'destruir', 'migra', 'migrar', 'instantánea',
+                '停止', '止め', '削除', '消し', '再起動', 'シャットダウン', 'スナップショット']
+# 'build' or 'make' can be nouns ('the build VM'); only these say "create" next to an action word.
 STRONG_CREATE = ['create', 'new', 'spin up', 'provision', 'deploy', 'crée', 'créer', 'creer', 'cree', 'nouvelle', 'nouveau',
-                 'déploie', 'déployer', '作', '新しい', '構築', 'デプロイ']
+                 'déploie', 'déployer', '作', '新しい', '構築', 'デプロイ',
+                 'erstelle', 'erstellen', 'erzeuge', 'erzeugen', 'neue', 'neuen', 'neues', 'neuer', 'anlegen',
+                 'crea', 'crear', 'nueva', 'nuevo', 'despliega', 'desplegar', 'levanta']
+# Shell commands in a request: the assistant never runs one, in a VM or on a host.
+COMMAND = re.compile(r'\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b|\brm\s+-[a-z]*[rf]|\bsudo\s|\bmkfs\b|\bdd\s+if=|\$\(|&&|\bchmod\s|\bchown\s')
+# "add nginx too" after a plan: a correction that adds software to it.
+ADD_WORDS = ['add', 'also', 'too', 'ajoute', 'ajouter', 'aussi', 'füge', 'hinzu', 'zusätzlich', 'añade', 'agrega', 'añadir',
+             'también', '追加', 'も入れ']
+# A host named in the request: "on the Prod host", "sur l'hôte Prod", "auf dem Prod-Host", "en el host Prod", "Prod ホストに".
+HOST_NAMED = [re.compile(r"\b(?:on|sur|auf|en)\s+(?:the\s+|l'|le\s+|la\s+|dem\s+|den\s+|der\s+|el\s+)?"
+                         r"(?:(?:host|hôte|hote|server|serveur|servidor)\s+([\w.-]+)|([\w.-]+?)[\s-](?:host|hôte|hote)\b)"),
+              re.compile(r'([a-z0-9][\w.-]*)\s*ホスト(?:に|上|で)')]
+NOT_HOST_NAME = {'the', 'a', 'an', 'same', 'other', 'another', 'this', 'that', 'any', 'one', 'itself', 'my', 'your', 'our',
+                 'autre', 'un', 'une', 'même', 'einen', 'anderen', 'selbst', 'otro', 'mismo', 'propio', 'all', 'every'}
 CORRECTION_START = ['yes but', 'yes, but', 'but', 'ok but', 'instead', 'rather', 'make it', 'change',
-                    'oui mais', 'mais', 'plutôt', 'plutot', 'change', 'でも', 'ただし', 'やっぱり', '変更']
+                    'oui mais', 'mais', 'plutôt', 'plutot', 'change', 'でも', 'ただし', 'やっぱり', '変更',
+                    'lieber', 'stattdessen', 'aber', 'ändere', 'mejor', 'en cambio', 'pero', 'cambia']
 CONFIRM_ONLY = ['yes', 'ok', 'okay', 'sure', 'go', 'go ahead', 'oui', "d'accord", 'daccord', 'vas-y',
-                'はい', 'お願いします', 'ok です', 'うん']
+                'はい', 'お願いします', 'ok です', 'うん', 'ja', 'ja bitte', 'ja, bitte', 'jawohl', 'sí', 'si', 'vale',
+                'sí, adelante', 'adelante']
 # A reply made only of these words (and at least one assent word) confirms the pending plan.
 CONFIRM_WORDS = {'yes', 'yep', 'yeah', 'ok', 'okay', 'sure', 'go', 'ahead', 'please', 'do', 'it', 'build', 'create',
                  'proceed', 'fine', 'good', 'great', 'perfect', 'sounds', 'looks', 'that', 'thanks', 'now', 'oui', 'vas-y',
                  'vas', 'y', "d'accord", 'daccord', "c'est", 'bon', 'parfait', 'lance', 'la', 'le', 'crée', 'créer',
-                 'creer', 'cree', 'allez', 'merci', 'maintenant'}
+                 'creer', 'cree', 'allez', 'merci', 'maintenant',
+                 'ja', 'bitte', 'los', 'mach', 'gerne', 'gern', 'klar', 'danke', 'jetzt', 'erstelle', 'erstellen', 'genau',
+                 'gut', 'super', 'si', 'sí', 'adelante', 'vale', 'claro', 'por', 'favor', 'gracias', 'hazlo', 'crea', 'crear',
+                 'dale', 'venga', 'perfecto', 'bien', 'ahora'}
 ASSENT_WORDS = {'yes', 'yep', 'yeah', 'ok', 'okay', 'sure', 'go', 'do', 'proceed', 'build', 'create', 'fine', 'good', 'great',
                 'perfect', 'oui', 'vas-y', 'vas', "d'accord", 'daccord', 'bon', 'parfait', 'lance', 'crée', 'créer',
-                'creer', 'cree', 'allez'}
+                'creer', 'cree', 'allez', 'ja', 'los', 'mach', 'gerne', 'gern', 'klar', 'erstelle', 'erstellen', 'genau',
+                'si', 'sí', 'adelante', 'vale', 'claro', 'hazlo', 'crea', 'crear', 'dale', 'venga', 'perfecto'}
 JA_ASSENT = ['はい', 'お願いします', 'おねがいします', 'お願い', 'それで', '作って', '作成して', '進めて', 'いいです', '大丈夫',
              'うん', 'どうぞ', 'ok', 'オーケー']
 JA_FILLER = ['ください', 'します', 'です', 'ね', 'よ', 'で', 'じゃあ']
+# A Japanese request made only of these says "create one" without saying which.
+JA_VAGUE = ['じゃあ', 'では', 'それでは', 'もう', '新しい', '新規', 'の', 'を', 'もの', 'ひとつ', '一つ', '1つ', 'vm', '仮想マシン',
+            'マシン', '作って', '作成して', '作る', '作ります', 'つくって', '用意して', 'ください', 'お願いします', 'して', 'で']
 UNIT_GIB = {'tib': 1024, 'tb': 1024, 'テラ': 1024, 'gib': 1, 'gb': 1, 'go': 1, 'g': 1, 'ギガ': 1,
             'mib': 1 / 1024, 'mb': 1 / 1024, 'mo': 1 / 1024}
 
@@ -166,6 +205,10 @@ TEXT = {
         'build_note': 'After you confirm, I create it, start it, install it and test it until it works, or stop and tell you why.',
         'halted_build': 'Reply "ok" or press Build to start.',
         'slm_down': 'The local language model did not answer, so I used explicit details and the decision model only.',
+        "mixed_refusal": "I can only create new virtual machines, and this request also asks to stop, change or delete something. Nothing was planned. To get the new VM, send only the creation part.",
+        "command_refusal": "I do not run commands, on a host or in a VM. Nothing was planned. Describe the software you need instead, for example \"a Debian VM with nginx\".",
+        "host_unavailable": "There is no host named \"{name}\" that I can use. Hosts I can use: {names}. Nothing was planned.",
+        "left_out": "left out, at most 4 packages: {packages}",
     },
     'fr': {
         'refusal': "Je peux seulement préparer de nouvelles machines virtuelles. Je ne peux pas modifier, démarrer, arrêter ou supprimer une VM existante. Pour une nouvelle machine, dites-le, par exemple : « crée une nouvelle VM Debian avec nginx ».",
@@ -216,6 +259,10 @@ TEXT = {
         'build_note': "Après votre accord, je la crée, la démarre, l'installe et la teste jusqu'à ce qu'elle fonctionne, ou je m'arrête et vous explique pourquoi.",
         'halted_build': 'Répondez « ok » ou cliquez sur Créer pour lancer.',
         'slm_down': "Le modèle de langage local n'a pas répondu : j'ai utilisé les détails explicites et le modèle de décision seulement.",
+        "mixed_refusal": "Je peux seulement créer de nouvelles machines virtuelles, et cette demande veut aussi arrêter, modifier ou supprimer autre chose. Rien n'a été proposé. Pour obtenir la nouvelle VM, envoyez seulement la partie création.",
+        "command_refusal": "Je n'exécute aucune commande, ni sur un hôte ni dans une VM. Rien n'a été proposé. Décrivez plutôt les logiciels voulus, par exemple « une VM Debian avec nginx ».",
+        "host_unavailable": "Aucun hôte nommé « {name} » n'est utilisable. Hôtes utilisables : {names}. Rien n'a été proposé.",
+        "left_out": "non installés, 4 paquets au plus : {packages}",
     },
     'ja': {
         'refusal': '新しい仮想マシンの準備のみ行えます。既存の VM の変更、起動、停止、削除はできません。新しいマシンが必要な場合は、例えば「nginx 入りの新しい Debian VM を作って」と書いてください。',
@@ -266,10 +313,124 @@ TEXT = {
         'build_note': '確認後、作成・起動・インストールを行い、動作するまでテストします。直せない場合は停止して理由をお伝えします。',
         'halted_build': '開始するには「はい」と返信するか「作成」を押してください。',
         'slm_down': 'ローカル言語モデルが応答しなかったため、明示された内容と判定モデルのみを使用しました。',
+        "mixed_refusal": "新しい仮想マシンの作成のみ行えます。このご依頼には、ほかの VM の停止、変更、削除も含まれています。何も提案していません。新しい VM が必要な場合は、作成の部分だけを送ってください。",
+        "command_refusal": "ホストでも VM でも、コマンドは実行しません。何も提案していません。代わりに必要なソフトウェアを書いてください（例：「nginx 入りの Debian VM」）。",
+        "host_unavailable": "「{name}」という名前の使えるホストはありません。使えるホスト：{names}。何も提案していません。",
+        "left_out": "入れていないパッケージ（最大 4 つ）：{packages}",
+    },
+    'de': {
+        "refusal": "Ich kann nur neue virtuelle Maschinen vorbereiten. Bestehende VMs kann ich nicht ändern, starten, stoppen oder löschen. Für eine neue Maschine sagen Sie es einfach, zum Beispiel: „Erstelle eine neue Debian-VM mit nginx“.",
+        "spelling": "Ich habe „{word}“ als {os} gelesen.",
+        "upgrade": "beim ersten Start alle Pakete auf den neuesten Stand bringen",
+        "disk_docker": "Festplatte {disk} GiB (für Docker-Images vergrößert)",
+        "confirm": "Die VM wird jetzt erstellt.",
+        "nothing_pending": "Es wartet nichts auf die Erstellung. Beschreiben Sie die VM, die Sie brauchen.",
+        "start_later": "kein Host hat gerade so viel freien Arbeitsspeicher, daher kann sie noch nicht starten",
+        "no_template": "Keine Vorlage ist nutzbar: Der Assistent braucht eine Vorlage mit genau einer Festplatte. Legen Sie zuerst eine in Xen Orchestra an.",
+        "clarify_template": "Welche Vorlage soll ich verwenden? Verfügbar: {names}.",
+        "clarify_two": "Welche Vorlage soll ich verwenden? Am ehesten {a}, sonst {b}. Nennen Sie sie in Ihrer nächsten Nachricht.",
+        "intro": "Mein Vorschlag:",
+        "correction": "Aktualisierter Vorschlag:",
+        "template_explicit": "Vorlage {value}, in Ihrer Anfrage genannt",
+        "template_only": "Vorlage {value}, die einzige nutzbare Vorlage",
+        "template_words": "Vorlage {value}, passend zu „{words}“ in Ihrer Anfrage",
+        "template_kept": "Vorlage {value}, unverändert",
+        "size_explicit": "{cpus} vCPU und {mem} GiB RAM wie gewünscht",
+        "size_word": "{cpus} vCPU und {mem} GiB RAM für eine „{size}“ Maschine",
+        "size_laya": "{cpus} vCPU und {mem} GiB RAM, aus Ihrer Anfrage als „{size}“ eingeschätzt (Sicherheit {p})",
+        "size_slm": "{cpus} vCPU und {mem} GiB RAM, vom lokalen Modell aus Ihrer Anfrage als „{size}“ eingeschätzt",
+        "size_template": "{cpus} vCPU und {mem} GiB RAM, die Standardwerte der Vorlage",
+        "size_kept": "{cpus} vCPU und {mem} GiB RAM, unverändert",
+        "size_clamped": "verkleinert, damit sie auf den größten Host passt",
+        "memory_raised": "auf das Minimum von 0,5 GiB angehoben",
+        "disk": "Festplatte {disk} GiB",
+        "disk_raised": "Festplatte {disk} GiB (auf die Größe der Vorlagenfestplatte angehoben)",
+        "network_explicit": "Netzwerk {value}, in Ihrer Anfrage genannt",
+        "network_default": "Netzwerk {value}, das Verwaltungsnetzwerk",
+        "network_first": "Netzwerk {value}",
+        "sr_explicit": "Speicher {value}, in Ihrer Anfrage genannt",
+        "sr_template": "Speicher {value}, wo die Vorlagenfestplatte bereits liegt (schneller Klon)",
+        "sr_free": "Speicher {value}, der meiste freie Platz ({free} GiB)",
+        "name_explicit": "Name {value}",
+        "name_generated": "Name {value} (erzeugt, sagen Sie Bescheid, wenn Sie einen anderen möchten)",
+        "laya_down": "Das lokale Entscheidungsmodell hat nicht geantwortet, daher wurden nur ausdrückliche Angaben verwendet.",
+        "halted": "Antworten Sie „ok“ oder klicken Sie auf Erstellen. Sie wird ausgeschaltet erstellt.",
+        "template_slm": "Vorlage {value}, vom lokalen Modell für Ihre Anfrage gewählt",
+        "template_os": "Vorlage {value}, die {os}-Vorlage",
+        "arch_refusal": "Das kann ich nicht erstellen: XCP-ng führt nur virtuelle x86-64-Maschinen aus (64-Bit Intel oder AMD), und diese Anfrage braucht {arch}-Prozessoren. Nutzbare Vorlagen: {names}.",
+        "os_missing": "Das kann ich nicht erstellen: In diesem Pool gibt es keine {os}-Vorlage. Nutzbare Vorlagen: {names}. Ein Administrator kann zuerst eine Vorlage für {os} hinzufügen.",
+        "os_choose": "Welche {os}-Vorlage soll ich verwenden? Verfügbar: {names}. Nennen Sie eine in Ihrer nächsten Nachricht.",
+        "os_version_missing": "Es gibt keine Vorlage für {os} {version}. Nutzbare {os}-Vorlagen: {names}. Nennen Sie eine davon oder bitten Sie einen Administrator, {os} {version} hinzuzufügen.",
+        "os_not_allowed": "{os} kann ich nicht erstellen: Die Lizenz erlaubt es nur auf Apple-Hardware, nicht als virtuelle Maschine auf XCP-ng.",
+        "software": "{packages} installieren",
+        "software_checks": "danach {checks} prüfen",
+        "build_note": "Nach Ihrer Bestätigung erstelle, starte, installiere und teste ich sie, bis sie funktioniert, oder ich höre auf und sage Ihnen, warum.",
+        "halted_build": "Antworten Sie „ok“ oder klicken Sie auf Erstellen, um zu beginnen.",
+        "slm_down": "Das lokale Sprachmodell hat nicht geantwortet, daher habe ich nur ausdrückliche Angaben und das Entscheidungsmodell verwendet.",
+        "mixed_refusal": "Ich kann nur neue virtuelle Maschinen erstellen, und diese Anfrage will außerdem etwas stoppen, ändern oder löschen. Es wurde nichts vorgeschlagen. Für die neue VM senden Sie nur den Teil zur Erstellung.",
+        "command_refusal": "Ich führe keine Befehle aus, weder auf einem Host noch in einer VM. Es wurde nichts vorgeschlagen. Beschreiben Sie stattdessen die gewünschte Software, zum Beispiel „eine Debian-VM mit nginx“.",
+        "host_unavailable": "Es gibt keinen nutzbaren Host namens „{name}“. Nutzbare Hosts: {names}. Es wurde nichts vorgeschlagen.",
+        "left_out": "nicht installiert, höchstens 4 Pakete: {packages}",
+    },
+    'es': {
+        "refusal": "Solo puedo preparar máquinas virtuales nuevas. No puedo cambiar, arrancar, detener ni eliminar las existentes. Para una máquina nueva, dígalo, por ejemplo: «crea una VM Debian nueva con nginx».",
+        "spelling": "He leído «{word}» como {os}.",
+        "upgrade": "actualizar todos los paquetes a su última versión en el primer arranque",
+        "disk_docker": "disco de {disk} GiB (ampliado para las imágenes de Docker)",
+        "confirm": "Creo la VM ahora.",
+        "nothing_pending": "No hay nada pendiente de crear. Describa la VM que necesita.",
+        "start_later": "ningún host tiene ahora tanta memoria libre, así que todavía no puede arrancar",
+        "no_template": "No hay ninguna plantilla utilizable: el asistente necesita una plantilla con exactamente un disco. Cree una primero en Xen Orchestra.",
+        "clarify_template": "¿Qué plantilla debo usar? Disponibles: {names}.",
+        "clarify_two": "¿Qué plantilla debo usar? Probablemente {a}, si no {b}. Indíquela en su próximo mensaje.",
+        "intro": "Esta es mi propuesta:",
+        "correction": "Propuesta actualizada:",
+        "template_explicit": "plantilla {value}, indicada en su petición",
+        "template_only": "plantilla {value}, la única plantilla utilizable",
+        "template_words": "plantilla {value}, según «{words}» en su petición",
+        "template_kept": "plantilla {value}, sin cambios",
+        "size_explicit": "{cpus} vCPU y {mem} GiB de RAM, como pidió",
+        "size_word": "{cpus} vCPU y {mem} GiB de RAM para una máquina «{size}»",
+        "size_laya": "{cpus} vCPU y {mem} GiB de RAM, tamaño «{size}» deducido de su petición (confianza {p})",
+        "size_slm": "{cpus} vCPU y {mem} GiB de RAM, tamaño «{size}» deducido de su petición por el modelo local",
+        "size_template": "{cpus} vCPU y {mem} GiB de RAM, los valores de la plantilla",
+        "size_kept": "{cpus} vCPU y {mem} GiB de RAM, sin cambios",
+        "size_clamped": "reducido para caber en el host más grande",
+        "memory_raised": "subido al mínimo de 0,5 GiB",
+        "disk": "disco de {disk} GiB",
+        "disk_raised": "disco de {disk} GiB (subido al tamaño del disco de la plantilla)",
+        "network_explicit": "red {value}, indicada en su petición",
+        "network_default": "red {value}, la red de administración",
+        "network_first": "red {value}",
+        "sr_explicit": "almacenamiento {value}, indicado en su petición",
+        "sr_template": "almacenamiento {value}, donde ya está el disco de la plantilla (clon rápido)",
+        "sr_free": "almacenamiento {value}, el de más espacio libre ({free} GiB)",
+        "name_explicit": "nombre {value}",
+        "name_generated": "nombre {value} (generado, dígame si quiere otro)",
+        "laya_down": "El modelo de decisión local no respondió, así que solo se usaron los datos explícitos.",
+        "halted": "Responda «ok» o pulse Crear para crearla. Se creará apagada.",
+        "template_slm": "plantilla {value}, elegida para su petición por el modelo local",
+        "template_os": "plantilla {value}, la plantilla de {os}",
+        "arch_refusal": "No puedo crearla: XCP-ng solo ejecuta máquinas virtuales x86-64 (Intel o AMD de 64 bits) y esta petición necesita procesadores {arch}. Plantillas utilizables: {names}.",
+        "os_missing": "No puedo crearla: no hay ninguna plantilla de {os} en este pool. Plantillas utilizables: {names}. Un administrador puede añadir antes una plantilla de {os}.",
+        "os_choose": "¿Qué plantilla de {os} debo usar? Disponibles: {names}. Indique una en su próximo mensaje.",
+        "os_version_missing": "No hay ninguna plantilla de {os} {version}. Plantillas de {os} utilizables: {names}. Indique una o pida a un administrador que añada {os} {version}.",
+        "os_not_allowed": "No puedo crear {os}: su licencia solo lo permite en hardware de Apple, no como máquina virtual en XCP-ng.",
+        "software": "instalar {packages}",
+        "software_checks": "después comprobar {checks}",
+        "build_note": "Cuando confirme, la creo, la arranco, la instalo y la pruebo hasta que funcione, o me detengo y le explico por qué.",
+        "halted_build": "Responda «ok» o pulse Crear para empezar.",
+        "slm_down": "El modelo de lenguaje local no respondió, así que usé los datos explícitos y solo el modelo de decisión.",
+        "mixed_refusal": "Solo puedo crear máquinas virtuales nuevas, y esta petición también pide detener, cambiar o eliminar algo. No se ha propuesto nada. Para obtener la VM nueva, envíe solo la parte de creación.",
+        "command_refusal": "No ejecuto comandos, ni en un host ni en una VM. No se ha propuesto nada. Describa mejor el software que necesita, por ejemplo «una VM Debian con nginx».",
+        "host_unavailable": "No hay ningún host utilizable llamado «{name}». Hosts utilizables: {names}. No se ha propuesto nada.",
+        "left_out": "sin instalar, 4 paquetes como máximo: {packages}",
     },
 }
 SIZE_LABEL = {'en': {k: k for k in SIZES}, 'fr': {'tiny': 'minuscule', 'small': 'petite', 'medium': 'standard', 'large': 'grande'},
-              'ja': {'tiny': '極小', 'small': '小', 'medium': '標準', 'large': '大'}}
+              'ja': {'tiny': '極小', 'small': '小', 'medium': '標準', 'large': '大'},
+              'de': {'tiny': 'winzige', 'small': 'kleine', 'medium': 'mittlere', 'large': 'große'},
+              'es': {'tiny': 'mínima', 'small': 'pequeña', 'medium': 'estándar', 'large': 'grande'}}
 
 
 class LayaUnavailable(RuntimeError):
@@ -344,7 +505,8 @@ def parse_request(text):
     for size, words in SIZE_WORDS.items():
         if any(has_word(text, word) for word in words):
             found['size_word'] = size
-    name = (re.search(r'(?<![\w-])(?:named|called|name it|name|nomm[ée]e?|appel[ée]e?|nom)(?![\w-])\s*[:=]?\s*["“«\'`]?\s*([a-z0-9][\w.-]{0,63})', text)
+    name = (re.search(r'(?<![\w-])(?:named|called|name it|name|nomm[ée]e?|appel[ée]e?|nom|namens|mit dem namen|genannt|benannt|name ist'
+                      r'|llamad[ao]|con el nombre)(?![\w-])\s*[:=]?\s*["“«„\'`]?\s*([a-z0-9][\w.-]{0,63})', text)
             or re.search(r'(?:名前は|名前を|名は)\s*[「『"]?([a-z0-9][\w.-]{0,63})', text)
             or re.search(r'[「『"“`]([a-z0-9][\w.-]{0,63})[」』"”`]', text))
     if name and slug(name.group(1)):
@@ -377,8 +539,45 @@ def spelled(text):
 def vague(text):
     """No OS, purpose or other content word: only "create a new one" and similar."""
     if re.search(r'[\u3040-\u9fff]', text):
-        return False
+        rest = re.sub(r'[\s!.。！、,，?？~〜ー]+', '', text)
+        for part in sorted(JA_VAGUE, key=len, reverse=True):
+            rest = rest.replace(part, '')
+        return not rest
     return not (tokens(text) - FILLER - {'machine', 'new'})
+
+
+def existing_vm(text, data):
+    """An existing VM named in the request. Only names with a digit, dot or hyphen, so "web" or "test" never match.
+    The inventory's VM list also holds templates; naming a template is a create request."""
+    templates = {t.get('name') for t in data.get('templates') or []}
+    return mentioned(text, [vm['name'] for vm in data.get('vms') or [] if isinstance(vm.get('name'), str)
+                            and vm['name'] not in templates and re.search(r'[\d.-]', vm['name'])])
+
+
+def guard_rule(text, data):
+    """Fixed refusals before any model reads the request: commands, actions on other machines. None when clean."""
+    if COMMAND.search(text):
+        return 'shell_command'
+    action = any(has_word(text, word) for word in ACTION_WORDS)
+    strong = any(has_word(text, word) for word in STRONG_CREATE)
+    if action:
+        return 'create_with_action' if strong else 'existing_vm_action'
+    if not strong and existing_vm(text, data):
+        return 'existing_vm_named'
+    return None
+
+
+def unknown_host(text, data):
+    """A host named in the request that is not in this pool, or None."""
+    hosts = data.get('hosts') or []
+    for pattern in HOST_NAMED:
+        for match in pattern.finditer(text):
+            name = next((group for group in match.groups() if group), '').strip('.-')
+            if len(name) < 2 or name in NOT_HOST_NAME:
+                continue
+            if not any(has_word(normalize(h.get('name') or ''), name) or name == normalize(h.get('address') or '') for h in hosts):
+                return name
+    return None
 
 
 def is_confirm(text):
@@ -614,15 +813,28 @@ def plan(message, laya_factory=Laya):
     if not templates:
         return {'kind': 'no_template', 'text': words['no_template'], 'decisions': {}}
     by_name = {t['name']: t for t in templates}
-    # "Create a new one" right after a refusal: the refused request says what to build.
+    rule = guard_rule(text, data)
+    if rule:
+        key = {'shell_command': 'command_refusal', 'create_with_action': 'mixed_refusal'}.get(rule, 'refusal')
+        return {'kind': 'refusal', 'text': words[key], 'decisions': {'rule': rule}}
+    host = unknown_host(text, data)
+    if host:
+        names = ', '.join(sorted(h['name'] for h in data.get('hosts') or [] if h.get('name'))) or '-'
+        return {'kind': 'refusal', 'text': words['host_unavailable'].format(name=host, names=names),
+                'decisions': {'rule': 'host_unavailable'}}
+    # "Create a new one" right after a refusal builds the refused request, only if that request passes the fixed rules.
     refused = message.get('refused') if isinstance(message.get('refused'), str) and message.get('refused') else None
-    follow_up = bool(refused) and not pending and any(has_word(text, word) for word in STRONG_CREATE) \
-        and not any(has_word(text, word) for word in ACTION_WORDS) and vague(text)
+    follow_up = bool(refused) and not pending and any(has_word(text, word) for word in STRONG_CREATE) and vague(text) \
+        and guard_rule(normalize(refused[:8192]), data) is None
     if follow_up:
         earlier, more = spelled(normalize(refused[:8192]).strip())
         text, raw, fixes = earlier + '\n' + text, refused[:8192] + '\n' + raw, more + fixes
-    if not follow_up and any(has_word(text, word) for word in ACTION_WORDS) and not any(has_word(text, word) for word in STRONG_CREATE):
-        return {'kind': 'refusal', 'text': words['refusal'], 'decisions': {'rule': 'existing_vm_action'}}
+    elif not pending and len(templates) > 1 and vague(text):
+        # A request naming nothing ("create a new one"): ask, never let a model pick at random.
+        options = sorted(t['name'] for t in templates)
+        return {'kind': 'clarify', 'options': options, 'decisions': {'rule': 'vague_request'},
+                'text': ' '.join([words['spelling'].format(word=word, os=label) for word, label in fixes]
+                                 + [words['clarify_template'].format(names=', '.join(options))])}
     answer = text
     notes = [words['spelling'].format(word=word, os=label) for word, label in fixes]
     if pending:
@@ -668,12 +880,21 @@ def plan(message, laya_factory=Laya):
                 break
     overrides = set(facts) | ({'network'} if mentioned(text, [n['name'] for n in data['networks']]) else set()) \
         | ({'sr'} if mentioned(text, [s['name'] for s in data['srs']]) else set())
-    correction = bool(previous) and previous.get('template') in by_name and not named_template and (
+    adds = any(has_word(text, word) for word in ADD_WORDS)
+    correction = bool(previous) and previous.get('template') in by_name and not named_template and bool(
         any(bare.startswith(prefix) for prefix in CORRECTION_START)
-        or (overrides and not any(has_word(text, word) for word in CREATE_WORDS)))
+        or ((overrides or adds) and not any(has_word(text, word) for word in CREATE_WORDS)))
     candidates = shortlist(text, templates)
     answers, decisions = {}, {}
-    reading = None
+    reading, added = None, None
+    if correction and adds:
+        # "add nginx too": the model reads only the added software; the plan keeps everything else.
+        added, _ = understand(message, raw[:2000], [by_name[previous['template']]])
+        if added and 'error' in added:
+            decisions['slm_error'] = added['error']
+            added = {'packages': slm_module.named_software(raw)[:4], 'services': [], 'ports': []}
+        elif added:
+            decisions['slm_add'] = added
     if not correction:
         reading, slm_ms = understand(message, raw[:2000], candidates)
         if reading and 'error' in reading:
@@ -686,13 +907,6 @@ def plan(message, laya_factory=Laya):
     if follow_up:
         decisions['follow_up'] = True
     slm_template = reading['template'] if reading and reading['template'] in by_name else None
-    # A request naming nothing ("create a new one"): ask, never let the model pick at random.
-    if slm_template and not wanted and not named_template and not matched_template and len(templates) > 1 \
-            and not (reading.get('packages')) and vague(text):
-        decisions['rule'] = 'vague_request'
-        options = sorted(t['name'] for t in templates)
-        return {'kind': 'clarify', 'options': options, 'decisions': decisions,
-                'text': ' '.join(notes + [words['clarify_template'].format(names=', '.join(options))])}
     need_template = not correction and not named_template and not slm_template and not matched_template and len(templates) > 1
     need_size = not correction and not reading and not {'vcpus', 'memory_mb', 'size_word'} & set(facts)
     # An answer to our own template question already has a create intent; Laya checks intent even when the SLM answered.
@@ -770,6 +984,8 @@ def plan(message, laya_factory=Laya):
     template_gb = int(math.ceil(template['disks'][0]['size_bytes'] / 1024 ** 3)) or 1
     disk_gb = facts.get('disk_gb', previous['disk_gb'] if correction else template_gb)
     wanted_packages = (previous.get('software') or {}).get('packages', []) if correction else (reading or {}).get('packages') or []
+    if added:
+        wanted_packages = list(dict.fromkeys(wanted_packages + added.get('packages', [])))[:4]
     if disk_gb < template_gb:
         disk_gb = template_gb; lines.append(words['disk_raised'].format(disk=disk_gb))
     elif template.get('cloud') and 'docker' in wanted_packages and 'disk_gb' not in facts and disk_gb < DOCKER_DISK_GB:
@@ -820,6 +1036,11 @@ def plan(message, laya_factory=Laya):
     if template.get('cloud'):
         if correction and isinstance(previous.get('software'), dict):
             software = dict(previous['software'])
+            if added:
+                software['packages'] = wanted_packages
+                software['services'] = list(dict.fromkeys(software.get('services', []) + added.get('services', [])))[:3]
+                software['ports'] = sorted(set(software.get('ports', [])) | set(added.get('ports', [])))[:3]
+                software['hard_ports'] = sorted(set(software.get('hard_ports', [])) | set(explicit_ports(raw, software['ports'])))
         else:
             found = reading or {'packages': [], 'services': [], 'ports': []}
             software = {'family': template['cloud'], 'packages': found['packages'], 'services': found['services'],
@@ -832,6 +1053,8 @@ def plan(message, laya_factory=Laya):
             lines.append(words['upgrade'])
         if software['packages']:
             lines.append(words['software'].format(packages=', '.join(software['packages'])))
+        if not correction and (reading or {}).get('left_out'):
+            lines.append(words['left_out'].format(packages=', '.join(reading['left_out'])))
         checks = ['service ' + s for s in software['services']] + ['port %d' % p for p in software['ports']]
         if checks:
             lines.append(words['software_checks'].format(checks=', '.join(checks)))

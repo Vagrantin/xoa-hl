@@ -13,7 +13,7 @@ const ENGINE = '/usr/libexec/xoa-hl/assistant/xoa-hl-laya-engine.py'
 const BUILD_AGENT = '/usr/libexec/xoa-hl/assistant/xoa-hl-build-agent.py'
 // Windows checks over SSH can take several minutes on a busy machine.
 const AGENT_TIMEOUTS = { prepare: 30000, probe: 300000, plan: 240000, apply: 960000, finish: 300000 }
-const LOCALES = new Set(['en', 'fr', 'ja'])
+const LOCALES = new Set(['en', 'fr', 'ja', 'de', 'es'])
 const unavailable = () => { throw new Error('assistant_unavailable') }
 const identity = value => typeof value === 'string' && value.length > 0 && value.length <= 256
 // Creation is real unless an administrator opts out with "live_creation": false.
