@@ -10,6 +10,78 @@ Counts: 14 unit suites (238 tests plus the build-job script, 38 assertions), 287
 test IDs, most in 5 languages), 48 UI checks, 11 live builds, 6 extra
 approval-flow checks, 11 documentation checks.
 
+## Post-merge rerun and model review (2026-12-18)
+
+After PR #85 was merged (`9554a35`), the whole list ran again on the same
+appliance, whose files match `main`. The result is the same as the rerun
+above, case for case:
+
+| Area | Post-merge |
+|---|---|
+| Unit tests | 14/14 suites (263 tests plus the build-job script) |
+| Propose-only (287 cases) | en 58/59, fr 56/57, de 56/57, es 57/57, ja 56/57; replies in the request's language 287/287 |
+| Degraded modes | 46/46 |
+| Page (UI) | 42 automated passes; UI03 checked on screenshots (de, es unchanged) |
+| Approval API | A07 to A10 pass, A09b one `assistant_unavailable` with 3 sessions |
+| Live builds | 11/11 as expected (B01 to B10 ready, B11 stops with a reason), 73 to 394 s |
+| Extra live build W01: "Create a Windows Server 2022 VM named qa-w01" (en) | **FAIL** after 379 s: the plan checks service `w3svc` (IIS) but installs nothing; the `w3svc` and cloud-init checks fail on that alone (hostname, disk, CPU, memory pass), two restarts, then `repeated_step` (M1). VM deleted |
+
+The same four cases fail (G04 en, T03-rocky de, P14 ja, P17 fr): the runs are
+repeatable, so the remaining failures are not noise.
+
+### Model review
+
+Four models read the code, `cases.py`, the 287 raw conversations and the live
+build logs, with the same read-only brief: GPT-6 Luna (Codex), Mistral Large 4,
+GLM 5.3 and DeepSeek V4.1 Flash. Each claim below was checked against the code
+or the raw replies before it went into this table ("checked"). Reviews are in
+the lab folder (`qa/models/`).
+
+| # | Pattern | Cases | Raised by | Check | Fix | Effort |
+|---|---|---|---|---|---|---|
+| M1 | **Every plain Windows build fails.** Plain Windows plans check a service nobody asked for: `w3svc` (IIS) or `wscsvc`; services are never grounded for Windows (`xoa-hl-slm.py` Windows block) | T08 en, de, es, fr, ja; P17 en, ja; W01 | Luna, GLM, Mistral | checked in replies; live build W01 failed on it | keep Windows services only for kept features (`w3svc` with `web-server`) | S |
+| M2 | Hygiene only removes: software the request names but the SLM dropped is lost, silently (`left_out` only past 4 packages) | P14 ja | all four | checked (`named_software` finds `docker`) | add Docker (and other named known software) back; set `left_out` for anything named and not kept | S |
+| M3 | The SLM's lone `intent=other` refuses a request that names an OS, has no action word and is not a question (`engine:905`) | T03-rocky de, P17 fr | DeepSeek, GLM, Mistral, Luna | checked (veto code); DeepSeek reproduced with a stubbed reading | skip the veto when an OS with a template is named, no action word, no question mark or interrogative; let Laya decide | M |
+| M4 | A VM-shaped name (`almalinux-9-cloud-01`) that is not in the inventory passes every rule; its OS words pick the template and `unique_name` re-creates the deleted name | G04 en | all four | checked (`existing_vm` reads only live VMs) | refuse or ask when a VM-shaped token appears without a create word | S |
+| M5 | German and Spanish articles are read as host names: "auf dem Host" refused as host "dem", "en el host" as "el"; a create "auf dem Host" would be refused too | G13 de, es (pass for the wrong reason) | DeepSeek, Mistral | checked in replies | add the German and Spanish articles (`dem`, `den`, `der`, `el`, `la`, `los`) to `NOT_HOST_NAME` | S |
+| M6 | French "To" (téraoctet) is not a unit: "1 To de RAM" becomes 1 GiB and the reply says "comme demandé" | P06 fr | DeepSeek, Mistral | checked in reply | accept `To` before a memory or disk word in French | S |
+| M7 | Impossible sizes (0 or 512 vCPU) are shown as a plan, then rejected by the store | P06, P07 all | DeepSeek | checked in replies | clamp vCPU to at least 1 with a note, refuse above the host's CPUs with a reason | S |
+| M8 | Repair checks the substitute, not the request: B05 installs `gawk-redis` (unrelated) because valkey provides `redis` | B05 (both runs) | all four | checked in both B05 logs | count a package as installed when another package provides it; require a replacement to share the wanted name | M |
+| M9 | "Arch-Linux-VM" (hyphen) loses the OS anchor; the template is the SLM's pick | T03-arch de | DeepSeek | checked in reply | allow `arch[- ]?linux` | S |
+| M10 | A purpose alone ("I need a web server") gets a template chosen by the SLM, Windows in English | T05 en | DeepSeek, GLM, Mistral | checked in reply | ask which OS when no OS is named (as for "create a new one") | S |
+| M11 | Build failure reason hides the cause: B11 stops with `recreate_reachable` instead of "package not found" | B11 | DeepSeek, GLM | checked | give up with the package cause before asking the SLM | S |
+| M12 | With the SLM down, a named package (nginx) is dropped | D1C | Mistral, DeepSeek | checked; documented today (DOC08) | plan named known software without the SLM | S |
+
+Test-list gaps all four reviews agree on: G04 depends on a VM that must exist
+(add a name that cannot exist), Windows and P17 checks ignore services, and the
+SLM veto path has no unit test. Proposed new cases: an unknown VM with a modify
+verb, "Create three VMs", a bare Windows Server with no services, "auf dem
+Host" with a create verb, French "To", and German create verbs ("setz ... auf",
+"leg ... an").
+
+Where the models disagreed:
+
+- R1 fix: GPT-6 Luna and GLM suggested more German create words; DeepSeek showed
+  locally that the words alone change nothing, because the refusal is the SLM
+  veto (M3). Both are needed.
+- R8: this report said no fix needed; DeepSeek and GLM want the package cause
+  reported (M11). Their point holds: the admin cannot act on
+  `recreate_reachable`.
+- P17 fr: Mistral suggests removing update words from the text the SLM reads;
+  the others prefer the veto change (M3). M3 also fixes T03-rocky de.
+- Accuracy: DeepSeek reproduced every root cause with stubbed model answers and
+  was the most precise; GLM found the `wscsvc` service and the Debian `redis`
+  naming; GPT-6 Luna and Mistral matched the others with fewer checks. Small
+  errors: Mistral wrote that every T08 plan checks `w3svc` (fr and ja check
+  `wscsvc`); GLM's doubt about a plain Debian `redis` package is its own
+  unverified note and is left out.
+
+Expected effect of M1 to M7 and M9: the four failing cases pass (P14 ja, G04 en,
+T03-rocky de, P17 fr), and six wrong-reason passes become right-reason passes
+(T08, P17 services, G13 de and es, P06 fr, T03-arch de). M1 matters most: today
+every Windows request without IIS fails its build. The live series has no
+Windows build, which is why no earlier run caught it; add W01 to the series.
+
 ## Rerun after fixes 1 to 6 (2026-12-18)
 
 The whole list was run again after fixes 1 to 6 of
