@@ -42,13 +42,14 @@ fi
 
 # Fetch exactly the files checkpoint.sha256 lists, at the pinned revision, then verify them.
 echo "Fetching $REPO@$REVISION (multilingual checkpoint, about 650 MB)..."
-mapfile -t files < <(awk '{print $2}' "$SHARE/checkpoint.sha256")
+# Checkpoint file names hold no spaces or glob characters; plain word splitting keeps sh -n happy.
+files=$(awk '{print $2}' "$SHARE/checkpoint.sha256")
 snapshot=$(runuser -u xoa-hl-laya -- env HF_HOME="$STATE/hf" HF_HUB_DISABLE_TELEMETRY=1 \
     "$VENV/bin/python" -I -c '
 import sys
 from huggingface_hub import snapshot_download
 print(snapshot_download(sys.argv[1], revision=sys.argv[2], allow_patterns=sys.argv[3:]))
-' "$REPO" "$REVISION" "${files[@]}" | tail -n1)
+' "$REPO" "$REVISION" $files | tail -n1)
 [ "$(basename "$snapshot")" = "$REVISION" ] || { echo "Snapshot is not at $REVISION." >&2; exit 1; }
 (cd "$snapshot" && sha256sum --quiet -c "$SHARE/checkpoint.sha256") || { echo "Checkpoint digest mismatch." >&2; exit 1; }
 
