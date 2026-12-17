@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 400" width="980" height="400" role="img" lang="en">
+<title>Build loop: create, boot, install, test; on a failed check the SLM proposes one step, fixed rules and Laya check it, then it runs or the build stops</title>
+<style>
+text{font-family:"Segoe UI","Noto Sans","Noto Sans CJK JP","Yu Gothic UI",Meiryo,sans-serif;fill:#0b0b0b}
+.h{font-size:14px;font-weight:600;fill:#52514e} .b{font-size:15px;font-weight:600} .s{font-size:13px;fill:#52514e}
+.l{font-size:13px;font-weight:600;fill:#1f5fae} .zone{fill:#f3f2ef} .card{fill:#fff;stroke:#c9c8c2}
+.main{fill:#fff;stroke:#2a78d6;stroke-width:2} .ok{fill:#e8f6ef;stroke:#1baf7a;stroke-width:2} .stop{fill:#fdecec;stroke:#c94a4a;stroke-width:2}
+.guard{fill:#fdf3e7;stroke:#d9822b} .a{fill:none;stroke:#2a78d6;stroke-width:2} .r{fill:none;stroke:#c94a4a;stroke-width:2} .head{fill:#2a78d6} .rh{fill:#c94a4a}
+</style>
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="head"/></marker>
+<marker id="rr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="rh"/></marker>
+</defs>
+<rect width="980" height="400" fill="#fff"/>
+<rect x="10" y="10" width="960" height="150" rx="12" class="zone"/>
+<text x="20" y="34" class="h">Build (no model involved)</text>
+<rect x="10" y="190" width="960" height="200" rx="12" class="zone"/>
+<text x="160" y="214" class="h">Repair (only when a required check fails or a wait runs out)</text>
+
+<rect x="30" y="54" width="150" height="86" rx="8" class="card"/>
+<text x="46" y="82" class="b">Create</text><text x="46" y="104" class="s">vm.create with</text><text x="46" y="122" class="s">cloud-init, boot</text>
+<rect x="216" y="54" width="150" height="86" rx="8" class="card"/>
+<text x="232" y="82" class="b">Address</text><text x="232" y="104" class="s">guest tools or the</text><text x="232" y="122" class="s">appliance ARP table</text>
+<rect x="402" y="54" width="150" height="86" rx="8" class="card"/>
+<text x="418" y="82" class="b">Install</text><text x="418" y="104" class="s">wait for cloud-init</text><text x="418" y="122" class="s">up to 30 min</text>
+<rect x="588" y="54" width="150" height="86" rx="8" class="main"/>
+<text x="604" y="82" class="b">Test over SSH</text><text x="604" y="104" class="s">cloud-init, host, pkgs,</text><text x="604" y="122" class="s">services, ports, size</text>
+<rect x="790" y="54" width="160" height="86" rx="8" class="ok"/>
+<text x="806" y="82" class="b">Ready</text><text x="806" y="104" class="s">build key removed,</text><text x="806" y="122" class="s">admin key stays</text>
+
+<rect x="30" y="236" width="190" height="130" rx="8" class="card"/>
+<text x="46" y="262" class="b">SLM proposes</text><text x="46" y="284" class="s">one of: wait, install</text><text x="46" y="302" class="s">packages, restart</text><text x="46" y="320" class="s">services, reboot, more</text><text x="46" y="338" class="s">memory, recreate, give up</text>
+<rect x="262" y="236" width="190" height="130" rx="8" class="card"/>
+<text x="278" y="262" class="b">Fixed rules</text><text x="278" y="284" class="s">6 steps, no failed retry,</text><text x="278" y="302" class="s">names only from the</text><text x="278" y="320" class="s">VM's own lists, recreate</text><text x="278" y="338" class="s">only if never reachable</text>
+<rect x="494" y="236" width="190" height="130" rx="8" class="guard"/>
+<text x="510" y="262" class="b">Laya guard</text><text x="510" y="284" class="s">"allow" or "deny" on</text><text x="510" y="302" class="s">the step as the rules</text><text x="510" y="320" class="s">wrote it; no Laya: no</text><text x="510" y="338" class="s">recreate, no resize</text>
+<rect x="726" y="236" width="224" height="60" rx="8" class="main"/>
+<text x="742" y="272" class="b">Run on its own VM only</text>
+<rect x="726" y="310" width="224" height="56" rx="8" class="stop"/>
+<text x="742" y="344" class="b">Stop, VM kept, reason</text>
+
+<path d="M180 97H214" class="a" marker-end="url(#ar)"/>
+<path d="M366 97H400" class="a" marker-end="url(#ar)"/>
+<path d="M552 97H586" class="a" marker-end="url(#ar)"/>
+<path d="M738 97H788" class="a" marker-end="url(#ar)"/>
+<text x="763" y="88" class="l" text-anchor="middle">pass</text>
+<path d="M663 140V176H125V234" class="r" marker-end="url(#rr)"/>
+<text x="400" y="172" class="l" text-anchor="middle">a check fails</text>
+<path d="M220 301H260" class="a" marker-end="url(#ar)"/>
+<path d="M452 301H492" class="a" marker-end="url(#ar)"/>
+<path d="M684 266H724" class="a" marker-end="url(#ar)"/>
+<path d="M684 338H724" class="r" marker-end="url(#rr)"/>
+<text x="704" y="356" class="l" text-anchor="middle">no</text>
+<path d="M950 266H962V176H700V142" class="a" marker-end="url(#ar)"/>
+<text x="832" y="170" class="l" text-anchor="middle">test again</text>
+</svg>

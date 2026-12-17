@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 470" width="980" height="470" role="img" lang="en">
+<title>The browser sends text to xo-server on the XOA-HL appliance; a local language model and Laya decide, XO creates the VM on the host, the build agent tests it over SSH</title>
+<style>
+text{font-family:"Segoe UI","Noto Sans","Noto Sans CJK JP","Yu Gothic UI",Meiryo,sans-serif;fill:#0b0b0b}
+.h{font-size:14px;font-weight:600;fill:#52514e} .b{font-size:15px;font-weight:600} .s{font-size:13px;fill:#52514e}
+.m{font-size:13px;font-family:Consolas,"DejaVu Sans Mono","Noto Sans CJK JP",monospace} .l{font-size:13px;font-weight:600;fill:#1f5fae}
+.zone{fill:#f3f2ef} .card{fill:#fff;stroke:#c9c8c2} .main{fill:#fff;stroke:#2a78d6;stroke-width:2} .item{fill:#eef5fd}
+.guard{fill:#fdf3e7;stroke:#d9822b} .a{fill:none;stroke:#2a78d6;stroke-width:2} .d{stroke-dasharray:6 5} .head{fill:#2a78d6}
+</style>
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" class="head"/></marker></defs>
+<rect width="980" height="470" fill="#fff"/>
+
+<rect x="10" y="10" width="160" height="450" rx="12" class="zone"/>
+<text x="90" y="36" class="h" text-anchor="middle">Administrator</text>
+<rect x="250" y="10" width="480" height="450" rx="12" class="zone"/>
+<text x="490" y="36" class="h" text-anchor="middle">XOA-HL appliance (4 GiB, CPU only)</text>
+<rect x="810" y="10" width="160" height="450" rx="12" class="zone"/>
+<text x="890" y="36" class="h" text-anchor="middle">XCP-ng host</text>
+
+<rect x="24" y="60" width="132" height="96" rx="8" class="card"/>
+<text x="40" y="88" class="b">Browser</text>
+<text x="40" y="110" class="s">New > VM</text>
+<text x="40" y="128" class="s">assistant page</text>
+
+<rect x="266" y="54" width="448" height="160" rx="8" class="main"/>
+<text x="282" y="80" class="b">xo-server: assistant bridge</text>
+<rect x="282" y="94" width="200" height="104" rx="8" class="item"/>
+<text x="294" y="116" class="b">Engine</text>
+<text x="294" y="137" class="s">1. parse numbers, names</text>
+<text x="294" y="156" class="s">2. SLM: template, size,</text>
+<text x="294" y="173" class="s">    packages (JSON schema)</text>
+<text x="294" y="191" class="s">3. Laya: is it a creation?</text>
+<rect x="498" y="94" width="200" height="104" rx="8" class="item"/>
+<text x="510" y="116" class="b">Build job</text>
+<text x="510" y="137" class="s">create, boot, test,</text>
+<text x="510" y="156" class="s">repair; XO calls only</text>
+<text x="510" y="175" class="s">on its own tagged VM</text>
+
+<rect x="266" y="236" width="140" height="92" rx="8" class="card"/>
+<text x="280" y="262" class="b">llama-server</text>
+<text x="280" y="283" class="s">Qwen3.5-2B</text>
+<text x="280" y="301" class="m">127.0.0.1:8766</text>
+<rect x="420" y="236" width="140" height="92" rx="8" class="guard"/>
+<text x="434" y="262" class="b">Laya</text>
+<text x="434" y="283" class="s">intent and step</text>
+<text x="434" y="301" class="m">127.0.0.1:8765</text>
+<rect x="574" y="236" width="140" height="92" rx="8" class="card"/>
+<text x="588" y="262" class="b">Proposal store</text>
+<text x="588" y="283" class="s">validate, audit</text>
+<text x="588" y="301" class="m">SQLite</text>
+
+<rect x="266" y="350" width="448" height="92" rx="8" class="card"/>
+<text x="282" y="376" class="b">Build agent</text>
+<text x="282" y="397" class="s">per-job SSH key and pinned host key, cloud-init user-data,</text>
+<text x="282" y="416" class="s">fixed check list, fixed repair commands, key removed at the end</text>
+
+<rect x="826" y="60" width="128" height="96" rx="8" class="card"/>
+<text x="842" y="88" class="b">XAPI</text>
+<text x="842" y="110" class="s">vm.create with</text>
+<text x="842" y="128" class="s">cloud-init drive</text>
+<rect x="826" y="300" width="128" height="120" rx="8" class="main"/>
+<text x="842" y="328" class="b">New VM</text>
+<text x="842" y="350" class="s">cloud-init installs</text>
+<text x="842" y="368" class="s">packages, starts</text>
+<text x="842" y="386" class="s">services</text>
+
+<path d="M156 108H264" class="a" marker-end="url(#ar)"/>
+<text x="210" y="98" class="l" text-anchor="middle">text, "ok"</text>
+<path d="M336 198V234" class="a" marker-end="url(#ar)"/>
+<path d="M440 198V234" class="a" marker-end="url(#ar)"/>
+<path d="M600 198V234" class="a" marker-end="url(#ar)"/>
+<path d="M650 198V234" class="a d" marker-end="url(#ar)"/>
+<path d="M714 108H824" class="a" marker-end="url(#ar)"/>
+<text x="768" y="98" class="l" text-anchor="middle">XO API</text>
+<path d="M890 156V298" class="a" marker-end="url(#ar)"/>
+<text x="898" y="230" class="l">boot</text>
+<path d="M714 396H824" class="a" marker-end="url(#ar)"/>
+<text x="768" y="386" class="l" text-anchor="middle">SSH</text>
+</svg>

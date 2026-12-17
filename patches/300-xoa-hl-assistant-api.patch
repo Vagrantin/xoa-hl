@@ -1,0 +1,53 @@
+diff --git a/packages/xo-server/src/api/xoaAssistant.mjs b/packages/xo-server/src/api/xoaAssistant.mjs
+new file mode 100644
+index 000000000..69c249a39
+--- /dev/null
++++ b/packages/xo-server/src/api/xoaAssistant.mjs
+@@ -0,0 +1,47 @@
++// Optional assistant RPM. Lazy loading keeps ordinary XO startup independent
++// of it. The existing XO WebSocket authenticates every caller.
++const load = () => import('file:///usr/libexec/xoa-hl/assistant/xoa-hl-xo-bridge.mjs')
++const unavailable = () => { throw new Error('assistant_unavailable') }
++const absent = { installed: false, enabled: false, chat_available: false, live_execution_available: false }
++
++export async function getState() {
++  if (this.apiContext?.permission !== 'admin') return absent
++  try { return await (await load()).state(this) } catch { return absent }
++}
++getState.description = 'Get optional assistant availability'
++getState.params = {}
++
++export async function setEnabled({ enabled }) {
++  try { return await (await load()).setEnabled(this, enabled) } catch { unavailable() }
++}
++setEnabled.permission = 'admin'
++setEnabled.params = { enabled: { type: 'boolean' } }
++setEnabled.description = 'Switch the optional assistant on or off for every session'
++
++export async function send({ text, locale }) {
++  try { return await (await (await load()).conversation(this)).send(text, locale) } catch { unavailable() }
++}
++send.permission = 'admin'
++send.params = { text: { type: 'string' }, locale: { type: 'string', optional: true } }
++send.description = 'Send one request; returns the reply and any validated proposal. A short assent builds the waiting plan'
++
++export async function getProposal({ id }) {
++  try { return await (await (await load()).conversation(this)).get(id) } catch { unavailable() }
++}
++getProposal.permission = 'admin'
++getProposal.params = { id: { type: 'string' } }
++getProposal.description = 'Read a proposal owned by this authenticated XO connection'
++
++export async function decideProposal({ id, decision }) {
++  try { return await (await (await load()).conversation(this)).decide(id, decision) } catch { unavailable() }
++}
++decideProposal.permission = 'admin'
++decideProposal.params = { id: { type: 'string' }, decision: { type: 'string', enum: ['approve', 'reject'] } }
++decideProposal.description = 'Record a human decision; a live plan is then created through vm.create'
++
++export async function cancel() {
++  try { return await (await (await load()).conversation(this)).cancel() } catch { unavailable() }
++}
++cancel.permission = 'admin'
++cancel.params = {}
++cancel.description = 'Revoke the current assistant turn before stopping its worker'

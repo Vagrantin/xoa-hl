@@ -17,7 +17,7 @@ function setup(options = {}) {
 }
 const flush = () => new Promise(done => setImmediate(done))
 
-for (const locale of ['en', 'fr', 'ja']) test(`full specification and decision labels in ${locale}`, () => {
+for (const locale of ['en', 'fr', 'ja', 'de', 'es']) test(`full specification and decision labels in ${locale}`, () => {
   const ui = setup({ locale }); assert.equal(ui.panel.showProposal(plan()), true)
   assert.equal(ui.approve.textContent, messages[locale].approve)
   assert.equal(ui.reject.textContent, messages[locale].reject)
@@ -124,5 +124,59 @@ test('connection failure never becomes a successful approval', async () => {
 })
 
 test('locale dictionaries stay complete', () => {
-  for (const locale of ['fr', 'ja']) assert.deepEqual(Object.keys(messages[locale]).sort(), Object.keys(messages.en).sort())
+  for (const locale of ['fr', 'ja', 'de', 'es']) assert.deepEqual(Object.keys(messages[locale]).sort(), Object.keys(messages.en).sort())
+})
+
+test('live proposal says approval creates the VM and shows the created VM', async () => {
+  const live = plan({ mode: 'live', live_execution_available: true })
+  const ui = setup({ onDecision: async () => ({ ...live, status: 'created', created: true, vm_id: 'vm-1234' }) })
+  assert.equal(ui.panel.showProposal(live), true)
+  assert.ok(ui.document.body.textContent.includes(messages.en.liveNotice))
+  ui.approve.click(); await flush()
+  assert.equal(ui.status.textContent, messages.en.created)
+  assert.ok(ui.document.body.textContent.includes('vm-1234'))
+  assert.equal(ui.approve.disabled, true)
+  ui.panel.destroy()
+})
+
+test('creation claims that do not match the mode are refused', () => {
+  const ui = setup()
+  for (const bad of [plan({ status: 'created', created: true }), plan({ status: 'executing' }), plan({ created: true }),
+    plan({ mode: 'live', live_execution_available: true, status: 'approved_dry_run' }), plan({ mode: 'live' }),
+    plan({ mode: 'live', live_execution_available: true, vm_id: 'vm-1' })]) {
+    assert.equal(ui.panel.showProposal(bad), false)
+  }
+  ui.panel.destroy()
+})
+
+test('a build shows its progress and polls until it ends', async () => {
+  const software = { family: 'debian', packages: ['nginx'], services: ['nginx'], ports: [80], hard_ports: [] }
+  const live = plan({ mode: 'live', live_execution_available: true, spec: { ...spec, software } })
+  const step = (status, steps, extra = {}) => ({ ...live, status: status === 'ready' ? 'ready' : 'building', created: true, vm_id: 'vm-9',
+    build: { status, steps, terminal: status === 'ready', ip: '192.168.0.80', admin_access: false, reason: null, ...extra } })
+  const answers = [step('installing', [{ kind: 'created' }]), step('ready', [{ kind: 'created' }, { kind: 'passed' }])]
+  const polled = []
+  const ui = setup({ pollMs: 1, onDecision: async () => step('booting', []), onPoll: async id => { polled.push(id); return answers.shift() ?? step('ready', []) } })
+  assert.equal(ui.panel.showProposal(live), true)
+  assert.ok(ui.document.body.textContent.includes(messages.en.buildNotice))
+  assert.ok(ui.document.body.textContent.includes('nginx'))
+  ui.approve.click(); await flush()
+  for (let i = 0; i < 20 && ui.status.textContent !== messages.en.ready; i++) await new Promise(done => setTimeout(done, 5))
+  assert.equal(ui.status.textContent, messages.en.ready)
+  assert.ok(ui.document.body.textContent.includes(messages.en.buildStep.passed))
+  assert.ok(ui.document.body.textContent.includes(messages.en.buildNoKey))
+  const count = polled.length
+  await new Promise(done => setTimeout(done, 20))
+  assert.equal(polled.length, count, 'polling stops once the build is terminal')
+  assert.ok(polled.every(id => id === live.id))
+  ui.panel.destroy()
+})
+
+test('a plan that upgrades every package says so on the card', () => {
+  for (const [upgrade, shown] of [[true, true], [undefined, false]]) {
+    const software = { family: 'rhel', packages: ['docker'], services: ['docker'], ports: [], hard_ports: [], ...(upgrade ? { upgrade } : {}) }
+    const ui = setup(); ui.panel.showProposal(plan({ spec: { ...spec, software } }))
+    assert.equal(ui.document.body.textContent.includes(messages.en.upgradeAll), shown)
+    ui.panel.destroy()
+  }
 })

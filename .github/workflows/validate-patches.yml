@@ -74,7 +74,9 @@ jobs:
       - name: Test appearance preferences and pre-paint bootstrap
         run: node tests/test-appearance.mjs "${XO_DIR}"
       - name: Check server module syntax
-        run: node --check "${XO_DIR}/packages/xo-server/src/api/xoaHl.mjs"
+        run: |
+          node --check "${XO_DIR}/packages/xo-server/src/api/xoaHl.mjs"
+          node --check "${XO_DIR}/packages/xo-server/src/api/xoaAssistant.mjs"
       - name: Test update status and duplicate start handling
         run: node tests/test-update-api.mjs "${XO_DIR}"
       - name: Test packaged runtime commit lookup

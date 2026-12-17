@@ -346,3 +346,25 @@ applies_to = ["5.113.2"]
 maintainer = "vagrantin"
 status = "active"
 dependencies = []
+
+[[patches]]
+id = "300-xoa-hl-assistant-api"
+description = "Authenticated, optional assistant API: chat turns, decisions and cancellation"
+target = "packages/xo-server/src/api/xoaAssistant.mjs"
+upstream_commit = "e281c536d3b1e97ccfb3b0826f91b7dbb6c4478c"
+applies_to = ["5.113.2"]
+maintainer = "vagrantin"
+status = "active"
+dependencies = []
+notes = "Lazy-loads the optional RPM; administrator and XO connection binding"
+
+[[patches]]
+id = "310-xoa-hl-assistant-page"
+description = "VM assistant page, top-level and New menu entries, shown only while the optional assistant package is installed (xcp-hl#87)"
+target = "packages/xo-web/src/xo-app/assistant/index.js"
+upstream_commit = "e281c536d3b1e97ccfb3b0826f91b7dbb6c4478c"
+applies_to = ["5.113.2"]
+maintainer = "vagrantin"
+status = "active"
+dependencies = ["300-xoa-hl-assistant-api"]
+notes = "Embeds the package's same-origin page; XO itself is unchanged when the package is absent"

@@ -1,5 +1,19 @@
 {
   "enabled": false,
+  "engine": "laya",
+  "live_creation": true,
+  "laya": {
+    "url": "http://127.0.0.1:8765",
+    "checkpoint": "multilingual",
+    "revision": "55cf4c4ebb4ebe31b2550e8bdf3bd21b99753851",
+    "key_file": "/etc/xoa-hl/laya.env",
+    "timeout": 30
+  },
+  "slm": null,
+  "build": {
+    "admin_ssh_keys": [],
+    "appliance_address": null
+  },
   "provider": null,
   "model": null,
   "endpoint": null,
