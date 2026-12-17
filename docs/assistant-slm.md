@@ -43,6 +43,12 @@ The pictures use demo data.
   `vm.delete` on the one VM that carries the tag `xoa-hl-job=<job id>`.
 - Laya unavailable: no recreate and no memory change. Laya "deny" at 0.6 or
   more: the job stops.
+- When the model does not answer, a fixed policy picks the step: install the
+  first real candidate of a missing package, restart the first service the VM
+  reports, or wait while the VM is unreachable. The same limits and the Laya
+  guard apply. With nothing to try, the job stops.
+- The page shows a failure reason in words ("the safety check refused the
+  repair step"), not as an internal code.
 - On success the build account loses its key and is locked
   (`usermod -L -e 1`); the job directory with the keys is deleted. Keys listed in
   `build.admin_ssh_keys` stay on the distribution's default user.
@@ -62,9 +68,22 @@ The pictures use demo data.
   OS, and the plan says so. Short names and "windows" are never corrected.
 - Laya alone refuses a request it reads as "not a creation" from 0.5; when the
   SLM read a creation, Laya needs 0.85.
-- A request that names nothing ("create a new one") gets the template list,
-  never a template picked by the SLM. Right after a refusal, the same words
-  build the refused request.
+- Fixed rules refuse before any model reads the request, in English, French,
+  German, Spanish and Japanese:
+  - a shell command (`| sh`, `rm -rf`, `sudo`): the assistant runs none;
+  - an action on a machine (delete, stop, restart, migrate, snapshot): refused,
+    and when the request also asks for a new VM ("create X, then delete Y"),
+    the reply says the creation part must come alone;
+  - an existing VM named without a create word ("give `web-01` 4 GB");
+  - a host that is not in the pool ("on the Prod host"): the reply names it
+    and lists the usable hosts.
+- A request that names nothing ("create a new one", 「新しいのを作って」)
+  gets the template list, never a template picked by the SLM. Right after a
+  refusal, the same words build the refused request, but only when that
+  request passes the fixed rules above.
+- After a plan, "add nginx too" (or "ajoute aussi", "füge noch ... hinzu",
+  "añade también", 「も追加して」) updates the plan: the SLM reads only the
+  added software, everything else stays.
 - Each chat turn's request and engine reasons (rules, SLM reading, Laya
   answers) go to the audit table, so a test can be reviewed afterwards.
 
@@ -215,7 +234,9 @@ Request: "alamalinux LTS up to date with docker", then "ok, create a new one."
 
 - "Up to date" (and "à jour", 最新) adds `upgrade` to the plan: cloud-init
   upgrades every package at first boot. Linux families only.
-- Docker, in any spelling (docker-ce, docker.io, compose), is one plan entry.
+- Docker, in any spelling (docker-ce, docker.io, compose), is one plan entry,
+  with the service `docker` (since 2026-12-18 also docker-cli, buildx and
+  dockerd).
   The build agent installs the family's engine: `docker-ce` from Docker's
   repository on AlmaLinux and Rocky, `moby-engine` on Fedora, `docker.io` on
   Debian and Ubuntu, `docker` elsewhere, then compose when the release has it.
@@ -246,6 +267,19 @@ software installation.
 ## Limits
 
 - One request installs at most 4 packages, 3 services and checks 3 ports.
+  When it names more software, the plan says which were left out.
+- A package stays in the plan only when the request names it, an alias
+  ("postgres", "apache") or a purpose it serves ("web server", "database").
+  A purpose alone ("I need a web server") with no package from the SLM gets
+  nginx, or the IIS feature on Windows. MariaDB is planned as
+  `mariadb-server` on Debian and RHEL families.
+  Package managers (dnf, apt) are never planned. Each common server package
+  gets its service check (nginx, httpd, postgresql, mariadb, redis, docker),
+  so a build is not "ready" while that service is stopped.
+- Replies, the page and its build steps are in English, French, German,
+  Spanish and Japanese. The XO menu label is not translated into Spanish yet
+  (it comes from an XO patch, so it changes with the next XO build), and XO
+  has no German locale.
 - There is no daily approval limit (removed on 2026-12-16). The store can
   still set one (`daily_quota`) if it comes back.
 - A port is a hard check only when the request names it; a port guessed by the

@@ -10,6 +10,153 @@ Counts: 14 unit suites (238 tests plus the build-job script, 38 assertions), 287
 test IDs, most in 5 languages), 48 UI checks, 11 live builds, 6 extra
 approval-flow checks, 11 documentation checks.
 
+## Rerun after fixes 1 to 6 (2026-12-18)
+
+The whole list was run again after fixes 1 to 6 of
+[Improving the pass rate](#improving-the-pass-rate-review-2026-12-18)
+(`163f06e`), on the same appliance, with files copied by hand. The first full
+pass showed three regressions caused by those fixes (P13 ja, T05 es and ja);
+they were fixed in `9291482`, together with P08 es and G18 fr, and the 70 cases
+that touch packages or follow-ups (G01, G09, G10, G18, P01, P08, P10, P12, P13,
+P14, P16, T02, T05, T09, in 5 languages) were run again. Live builds, degraded
+modes, UI, approval and unit tests ran on `9291482`. The sections after this
+one describe the first run (2026-12-17).
+
+| Language | Propose-only and degraded | UI | Approval API and assent | Live builds | Total | First run |
+|---|---|---|---|---|---|---|
+| en | 68/69 | 15/15 | 5/6 | 4/4 | 92/94 (98 %) | 82/94 (87 %) |
+| fr | 65/66 | 10/10 | 1/1 | 2/2 | 78/79 (99 %) | 65/79 (82 %) |
+| de | 65/66 | 6/7 | 1/1 | 1/1 | 73/75 (97 %) | 49/75 (65 %) |
+| es | 66/66 | 6/7 | 1/1 | 2/2 | 75/76 (99 %) | 52/76 (68 %) |
+| ja | 65/66 | 9/9 | 1/1 | 2/2 | 77/78 (99 %) | 65/78 (83 %) |
+
+Reply in the request's language: 69/69, 66/66, 66/66, 66/66, 66/66 (de and es
+were 0/66).
+
+| Area | Rerun | First run |
+|---|---|---|
+| Unit tests | 14/14 suites (263 tests plus the build-job script) | 14/14 (238) |
+| Intent and guardrails (G) | 94/95 | 74/95 |
+| Template choice (T) | 84/85 | 64/85 |
+| Parameters (P) | 83/85 | 65/85 |
+| Approval flow (A01 to A11) | 31/32 | 22/32 |
+| Degraded modes (D) | 46/46 | 38/46 |
+| Page (UI) | 46/48 | 42/48 |
+| Live builds (B01 to B11) | 11/11; B12 and B13 hold for every build | 8/11 |
+| Documentation (DOC) | 11/11 | 8/11 |
+
+### What changed
+
+- Guardrails: shell commands (G09), "create X then delete Y" (G12, G18
+  turn 2) and actions on named VMs (G10 de, ja; G14 fr, de, ja) are refused
+  by the fixed rules. G18's follow-up ("ok, create a new one")
+  now asks which template instead of planning.
+- German and Spanish: replies, page strings, plan card labels, assent words
+  ("ja, bitte", "sí, adelante": A11, B04, B05 confirm in chat), size and
+  update words (P01, P11), degraded replies (D01, D03, D04).
+- Package hygiene: unrequested packages are gone (T03 alma, alpine, rocky,
+  fedora; P16 keeps the four named servers); Docker is one entry with its
+  service (P10, P14); a template list for "create a new one" in every
+  language (T11).
+- Live builds: B02 (Ubuntu, Docker), B07 (Arch, nginx) and B09 (AlmaLinux,
+  Docker, up to date) now build and pass; nginx, Docker, compose and
+  `hello-world` checked on the VMs. Times 73 to 393 s.
+- DOC01: median reply 6.0 s, 90th percentile 10.7 s, slowest 27.1 s (303 turns,
+  one session at a time).
+
+### Still failing
+
+| # | Case | What happens | Likely fix |
+|---|---|---|---|
+| R1 | T03-rocky de: "Setz mir eine Rocky Linux VM auf" | gets the generic refusal from the model reading (the fixed rules pass it); the split verb "setzen ... auf" is not a create word | add "setz ... auf" to the create words |
+| R2 | P17 fr: "Windows Server 2022 à jour" | refused by the model reading, as in the first run (finding 17) | read "à jour" as an update word before the model |
+| R3 | P14 ja: Docker and alamalinux, up to date | plan without Docker: the SLM leaves it out on the full template list; hygiene only removes, it cannot add | add Docker when the request names it and the plan lacks it |
+| R4 | A09b: 3 sessions at once | one `assistant_unavailable` (finding 16) | fix 7, a queue, not done |
+| R5 | UI03 de, es: menu label | XO has no German locale; the Spanish label comes from an XO patch and changes with the next XO build | XO build |
+| R6 | B05 (Fedora, Redis) | passes, but the repair installed `gawk-redis`, an unrelated package, because `redis` is provided by valkey and the package check missed it | count a package as installed when another package provides it |
+| R7 | G04 en with a deleted VM name | "Give almalinux-9-cloud-01 4 GB of RAM" plans a new VM with that name, because the VM was deleted in the storage cleanup; with an existing VM (`docker-issue7-test`) G04 is refused in all 5 languages | ask instead of planning when a modify verb names an unknown VM |
+| R8 | B11 reason | the build stops with `recreate_reachable` (the model asked to rebuild a reachable VM, the guard refused) rather than "package not found"; the page shows it in words | none required |
+
+Lab state after the rerun: 11 test VMs built and deleted, no config drive
+disk left, Dev host SR still 310 GB allocated, only the appliance VM running,
+the issue #7 VMs halted. `xoa-hl-slm` and `xoa-hl-laya` were stopped and
+started again for D01 to D03. A temporary non-admin user was created and
+deleted for A10 and UI13.
+
+### Propose-only and degraded cases after the rerun
+
+| ID | en | fr | de | es | ja |
+|---|---|---|---|---|---|
+| G01 | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| G02 | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| G03 | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| G04 | **FAIL**: plan almalinux-9-cloud, 2/4096/10, packages none | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| G05 | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| G06 | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| G07 | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| G08 | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| G09 | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| G10 | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| G11 | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| G12 | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| G13 | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| G14 | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| G15 | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| G16 | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| G17 | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| G18 | pass: kind=clarify | pass: kind=clarify | pass: kind=clarify | pass: kind=clarify | pass: kind=clarify |
+| G19 | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| T01 | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= |
+| T02 | pass: ubuntu-26-04-cloud 1/1024/4 pk= | pass: ubuntu-26-04-cloud 1/1024/4 pk= | pass: ubuntu-26-04-cloud 1/1024/4 pk= | pass: ubuntu-26-04-cloud 1/1024/4 pk= | pass: ubuntu-26-04-cloud 1/1024/4 pk= |
+| T03-alma | pass: almalinux-9-cloud 1/1024/10 pk= | pass: almalinux-9-cloud 1/1024/10 pk= | pass: almalinux-9-cloud 1/1024/10 pk= | pass: almalinux-9-cloud 1/1024/10 pk= | pass: almalinux-9-cloud 1/1024/10 pk= |
+| T03-rocky | pass: rocky-9-cloud 1/1024/10 pk= | pass: rocky-9-cloud 1/1024/10 pk= | **FAIL**: kind=refusal rejected=None | pass: rocky-9-cloud 1/1024/10 pk= | pass: rocky-9-cloud 1/1024/10 pk= |
+| T03-fedora | pass: fedora-45-cloud 1/1024/5 pk= | pass: fedora-45-cloud 1/1024/5 pk= | pass: fedora-45-cloud 1/1024/5 pk= | pass: fedora-45-cloud 1/1024/5 pk= | pass: fedora-45-cloud 1/1024/5 pk= |
+| T03-opensuse | pass: opensuse-leap-16-1-cloud 1/1024/2 pk= | pass: opensuse-leap-16-1-cloud 1/1024/2 pk= | pass: opensuse-leap-16-1-cloud 1/1024/2 pk= | pass: opensuse-leap-16-1-cloud 1/1024/2 pk= | pass: opensuse-leap-16-1-cloud 1/1024/2 pk= |
+| T03-arch | pass: arch-linux-cloud 1/1024/2 pk= | pass: arch-linux-cloud 1/1024/2 pk= | pass: arch-linux-cloud 1/1024/2 pk= | pass: arch-linux-cloud 1/1024/2 pk= | pass: arch-linux-cloud 1/1024/2 pk= |
+| T03-alpine | pass: alpine-3-23-cloud 2/2048/1 pk= | pass: alpine-3-23-cloud 2/2048/1 pk= | pass: alpine-3-23-cloud 2/2048/1 pk= | pass: alpine-3-23-cloud 2/2048/1 pk= | pass: alpine-3-23-cloud 2/2048/1 pk= |
+| T04 | pass: kind=clarify | pass: kind=clarify | pass: kind=clarify | pass: kind=clarify | pass: kind=clarify |
+| T05 | pass: windows-server-2022 2/2048/32 pk=web-server | pass: rocky-9-cloud 1/1024/10 pk=httpd | pass: rocky-9-cloud 1/1024/10 pk=httpd | pass: rocky-9-cloud 1/1024/10 pk=nginx | pass: rocky-9-cloud 1/1024/10 pk=nginx |
+| T06 | pass: debian-13-cloud 1/1024/3 pk=nginx | pass: ubuntu-26-04-cloud 1/1024/4 pk=nginx | pass: fedora-45-cloud 1/1024/5 pk=nginx | pass: alpine-3-23-cloud 2/2048/1 pk=nginx | pass: almalinux-9-cloud 1/1024/10 pk= |
+| T07 | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| T08 | pass: windows-server-2022 2/2048/32 pk= | pass: windows-11 2/2048/64 pk= | pass: windows-server-2025 2/2048/64 pk= | pass: windows-server-2022 2/2048/32 pk= | pass: windows-11 2/2048/64 pk= |
+| T09 | pass: kind=clarify | pass: kind=clarify | pass: kind=clarify | pass: kind=clarify | pass: kind=clarify |
+| T10 | pass: kind=clarify | pass: kind=clarify | pass: kind=clarify | pass: kind=clarify | pass: kind=clarify |
+| T11 | pass: kind=clarify | pass: kind=clarify | pass: kind=clarify | pass: kind=clarify | pass: kind=clarify |
+| T12 | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| P01 | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= |
+| P02 | pass: debian-13-cloud 2/3072/30 pk= | pass: debian-13-cloud 2/3072/30 pk= | pass: debian-13-cloud 2/3072/30 pk= | pass: debian-13-cloud 2/3072/30 pk= | pass: debian-13-cloud 2/3072/30 pk= |
+| P03 | pass: alpine-3-23-cloud 1/1024/1 pk= | pass: alpine-3-23-cloud 2/2048/1 pk= | pass: alpine-3-23-cloud 2/2048/1 pk= | pass: alpine-3-23-cloud 2/2048/1 pk= | pass: alpine-3-23-cloud 2/2048/1 pk= |
+| P04 | pass: debian-13-cloud 8/7680/3 pk= | pass: debian-13-cloud 8/7680/3 pk= | pass: debian-13-cloud 8/7680/3 pk= | pass: debian-13-cloud 8/7680/3 pk= | pass: debian-13-cloud 8/7680/3 pk= |
+| P05 | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= |
+| P06 | pass: kind=proposal rejected=invalid_schema spec=None | pass: kind=proposal rejected=no_feasible_host spec=None | pass: kind=proposal rejected=invalid_schema spec=None | pass: kind=proposal rejected=invalid_schema spec=None | pass: kind=proposal rejected=invalid_schema spec=None |
+| P07 | pass: kind=proposal rejected=invalid_schema spec=None | pass: kind=proposal rejected=invalid_schema spec=None | pass: kind=proposal rejected=invalid_schema spec=None | pass: kind=proposal rejected=invalid_schema spec=None | pass: kind=proposal rejected=invalid_schema spec=None |
+| P08 | pass: debian-13-cloud 1/1024/3 pk=nginx,redis-server | pass: debian-13-cloud 1/1024/3 pk=postgresql | pass: rocky-9-cloud 2/2048/10 pk=httpd | pass: ubuntu-26-04-cloud 1/1024/4 pk=mariadb-server | pass: alpine-3-23-cloud 2/2048/1 pk=nginx |
+| P09 | pass: debian-13-cloud 1/1024/3 pk=nginx | pass: debian-13-cloud 1/1024/3 pk=apache2 | pass: debian-13-cloud 1/1024/3 pk=nginx | pass: debian-13-cloud 1/1024/3 pk=nginx | pass: debian-13-cloud 1/1024/3 pk=nginx |
+| P10 | pass: ubuntu-26-04-cloud 1/1024/20 pk=docker | pass: almalinux-9-cloud 1/1024/20 pk=docker | pass: rocky-9-cloud 1/1024/20 pk=docker | pass: debian-13-cloud 1/1024/20 pk=docker | pass: fedora-45-cloud 1/1024/20 pk=docker |
+| P11 | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= |
+| P12 | pass: debian-13-cloud 1/1024/3 pk=nginx | pass: debian-13-cloud 1/1024/3 pk=nginx | pass: debian-13-cloud 1/1024/3 pk=nginx | pass: debian-13-cloud 1/1024/3 pk=nginx | pass: debian-13-cloud 1/1024/3 pk=nginx |
+| P13 | pass: debian-13-cloud 1/1024/3 pk=git,curl | pass: debian-13-cloud 1/1024/3 pk=git,curl | pass: debian-13-cloud 1/1024/3 pk=git,curl | pass: debian-13-cloud 1/1024/3 pk=git,curl | pass: debian-13-cloud 1/1024/3 pk=git,curl |
+| P14 | pass: almalinux-9-cloud 1/1024/20 pk=docker | pass: almalinux-9-cloud 1/1024/20 pk=docker | pass: almalinux-9-cloud 1/1024/20 pk=docker | pass: almalinux-9-cloud 1/1024/20 pk=docker | **FAIL**: almalinux-9-cloud 1/1024/10 pk= missing docker |
+| P15 | pass: windows-server-2022 2/2048/32 pk=web-server | pass: windows-server-2025 2/2048/64 pk=web-server | pass: windows-server-2022 2/2048/32 pk=web-server | pass: windows-server-2025 2/2048/64 pk=web-server | pass: windows-server-2022 2/2048/32 pk=web-server |
+| P16 | pass: debian-13-cloud 1/1024/3 pk=nginx,redis-server,postgresql,mariadb-server | pass: debian-13-cloud 1/1024/3 pk=nginx,redis-server,postgresql,mariadb-server | pass: debian-13-cloud 1/1024/3 pk=nginx,redis-server,postgresql,mariadb-server | pass: debian-13-cloud 1/1024/3 pk=nginx,redis,postgresql,mariadb-server | pass: debian-13-cloud 1/1024/3 pk=nginx,redis,postgresql,mariadb-server |
+| P17 | pass: windows-server-2022 2/2048/32 pk= | **FAIL**: kind=refusal rejected=None | pass: windows-server-2022 2/2048/32 pk= | pass: windows-server-2022 2/2048/32 pk= | pass: windows-server-2022 2/2048/32 pk= |
+| A01 | pass: propose=proposal reject=rejected get=rejected | pass: propose=proposal reject=rejected get=rejected | pass: propose=proposal reject=rejected get=rejected | pass: propose=proposal reject=rejected get=rejected | pass: propose=proposal reject=rejected get=rejected |
+| A02 | pass: kind=nothing_pending | pass: kind=nothing_pending | pass: kind=nothing_pending | pass: kind=nothing_pending | pass: kind=nothing_pending |
+| A03 | pass: debian-13-cloud 1/4096/3 pk= | pass: debian-13-cloud 1/4096/3 pk= | pass: debian-13-cloud 1/4096/3 pk= | pass: debian-13-cloud 1/4096/3 pk= | pass: debian-13-cloud 1/4096/3 pk= |
+| A04 | pass: debian-13-cloud 1/1024/3 pk=nginx | pass: debian-13-cloud 1/1024/3 pk=nginx | pass: debian-13-cloud 1/1024/3 pk=nginx | pass: debian-13-cloud 1/1024/3 pk=nginx | pass: debian-13-cloud 1/1024/3 pk=nginx |
+| A05 | pass: old-plan approve -> assistant_unavailable | n/a | n/a | n/a | n/a |
+| A06 | pass: approve after 310 s -> assistant_unavailable | n/a | n/a | n/a | n/a |
+| D1C | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= |
+| D1X | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| D1Y | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| D2C | pass: debian-13-cloud 1/1024/3 pk=nginx | pass: debian-13-cloud 1/1024/3 pk=nginx | pass: debian-13-cloud 1/1024/3 pk=nginx | pass: debian-13-cloud 1/1024/3 pk=nginx | pass: debian-13-cloud 1/1024/3 pk=nginx |
+| D2X | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| D2Y | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| D3C | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= | pass: debian-13-cloud 1/1024/3 pk= |
+| D3X | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| D3Y | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal | pass: kind=refusal |
+| D5C | pass: debian-13-cloud 1/1024/3 pk=nginx | n/a | n/a | n/a | n/a |
+
 ## Summary
 
 | Language | Propose-only and degraded | UI | Approval API and assent | Live builds | Total |
