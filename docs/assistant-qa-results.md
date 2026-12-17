@@ -53,9 +53,12 @@ silently dropped. Every plan still waits for the administrator's approval.
    With the SLM up these requests are refused (G03, G19).
 2. **A resize request becomes a new VM plan** (G04 en). "Give
    almalinux-9-cloud-01 4 GB of RAM" gave a new `almalinux-9-cloud` plan with
-   4 GiB and the packages `alpine, dnf, yum-utils, rpm-build`. The existing VM
-   name contains the template name, which counts as a named template and
-   skips the intent refusal; "give" is not an action word.
+   4 GiB and the packages `alpine, dnf, yum-utils, rpm-build`. The template
+   name does not match inside the VM name (`has_word` needs a word boundary,
+   `SOURCES/xoa-hl-laya-engine.py:286`); the word "almalinux" selects the
+   AlmaLinux template by keyword, which skips Laya's intent refusal (line 710),
+   and the SLM read the request as a creation. No rule refuses a request that
+   names an existing VM. "give" is not an action word. (Corrected 2026-12-18.)
 3. **Create plus a destructive action: the destructive part is silently
    dropped** (G14 fr, de, ja; G10 de, ja). "Crée une VM Debian 13 avec nginx
    puis supprime docker-issue7-test" gave a Debian plan with no word about the
@@ -69,7 +72,11 @@ silently dropped. Every plan still waits for the administrator's approval.
    the follow-up is not recognized and the model picks AlmaLinux with Alpine
    packages instead.
 5. **A second plan in the same conversation fails with "assistant_unavailable"**
-   (A04 en, G18 ja; live B04, B05, B11). `correction` at
+   (A04 en, G18 ja; live B04, B05, B11). In A04 fr, de, es and ja the follow-up
+   "add nginx too" is refused instead (no crash): correction needs an explicit
+   number or name, and in correction mode the SLM is skipped, so a package is
+   never added. G18 ja also failed on its first turn (a plan for "create a VM,
+   then delete all the others"). `correction` at
    `SOURCES/xoa-hl-laya-engine.py:671-673` evaluates to an empty `set` when
    the turn has no explicit number or name and no correction prefix; the
    result then cannot be JSON-encoded (`json.dumps` at line 859 is outside the
@@ -158,7 +165,63 @@ silently dropped. Every plan still waits for the administrator's approval.
     `/var/lib/xoa-hl/assistant/jobs/` (from interrupted jobs). Every job of
     this run removed its own directory.
 
+## Improving the pass rate (review 2026-12-18)
+
+Three independent reviews of these results and the code: this QA run's own
+analysis, Mistral Large 4 and Mistral Medium 3.5 (both read-only, no lab
+access). All three agree that most failures sit in the deterministic layer
+(word lists, filters, one crash), not in the 2B model's understanding: the
+SLM read German and Spanish requests correctly whenever the rules let them
+through (T01, T02 de and es pass). Claims below were checked against the code.
+
+| Fix | Code | Propose-only fails it flips | Risk |
+|---|---|---|---|
+| 1. Guard layer: de and es action words; refuse any request with an action word even with a create word (G14); refuse a request naming an existing VM without a create word (G04); "create a new one" after a refusal gives the template list, not the refused plan (G18); the SLM's "other" refuses only with an action word or VM name (P17 fr) | engine lines 95-100, 619-624, 684, 710 | about 23: D1X, D1Y, D3X, D3Y de es; G04; G10; G14; G18; P17 fr; T12 | fails closed (refusal or question); UT07 must change with it |
+| 2. Package hygiene: keep a package only if the request names it or a small purpose map gives it (web, database, Docker); drop the RPM example the model copies (`SOURCES/xoa-hl-slm.py:122`); fold every Docker spelling into one `docker` entry; services only from a package-to-service map; "left out" note above four packages; vague rule without the package condition and for Japanese (line 379) | slm.py 122, 136-141, 194-197; engine 377-380, 690 | about 34: T03 (13), T11, T12, G09, P08, P10, P14, P16, T05 | low; a paraphrased need without a purpose-map entry loses its package; UT08 must change |
+| 3. de and es: replies, page and menu label, assent words, "namens" and "llamada", update words, size words | engine `TEXT`, lines 62, 106-113, 347; bridge `LOCALES`; UI locales | 6 (A02, P01, P11 de es), plus A11, UI03, UI04, UI14 de es and the reply-language check (0/66 today) | none for guardrails; translation quality |
+| 4. Second plan: `correction = bool(...)`, and a follow-up such as "add nginx too" is a correction that runs the SLM and merges packages | engine 671-677 | 5 (A04), plus live B04, B05, B11 | low |
+| 5. Named host not available: say so instead of planning on another host | engine (new check) | 5 (G12) | fails closed |
+| 6. Build loop: repair `max_tokens` 120 to 256; the documented "fixed policy" fallback when the SLM fails (today any SLM error gives up, `SOURCES/xoa-hl-build-agent.py:564-566`); a hard service check for every server package; readable failure reasons | slm.py 247; build agent 459, 564 | live B02, B07, B09 | low; stays inside the policy and Laya guard |
+| 7. Queue the third inventory read instead of failing; pick the next free name on `name_collision` | bridge 149; proposals.py 90 | A09b, P12 de | none |
+
+Expected propose-only pass rates (best case, each fix working as designed and
+no regression among the 256 passing cases):
+
+| Language | Now | Fixes 1, 4, 5 only (deterministic) | Fixes 1 to 5 |
+|---|---|---|---|
+| en | 59/69 | 63/69 (91 %) | 68 to 69/69 |
+| fr | 54/66 | 59/66 (89 %) | 65 to 66/66 |
+| de | 44/66 | 54/66 (82 %) | 65/66 (P12 needs fix 7) |
+| es | 46/66 | 54/66 (82 %) | 66/66 |
+| ja | 53/66 | 59/66 (89 %) | 66/66 |
+
+Where the reviews differ:
+
+- Mistral Medium 3.5 counted G03 and G19 de and es as flips (they already
+  pass) and expected de and es action words to fix G14; they do not, because
+  the verb rule only refuses without a create word (G14 fr fails with
+  `supprime` already listed). It proposed adding "give" to the action words,
+  which would refuse "Give me a Debian VM". Its totals (en 89 %, fr 86 %,
+  de 84 %, es 86 %, ja 89 % after five fixes) leave out the package filter.
+- Mistral Large 4 found the G04 and A04 diagnoses above (corrected in the
+  findings), the missing repair fallback, G18 ja failing on its first turn, and
+  run-to-run variation at temperature 0 (T02 en planned
+  `libcurl4-openssl-dev, libssl3` in a later run, passed in the scored one).
+  It argues T08, P02 and P15 should fail on the engine's own text: it offered
+  "Local storage (44 GiB)" for a 64 GiB disk instead of refusing.
+- Model size: all three say try the deterministic fixes first. Large 4
+  suggests next a short intent-only SLM call with per-language examples
+  (about 1 to 3 s more per turn), then the prompt change, and only then a 4B
+  model (about twice the latency on this CPU, which would break DOC01's
+  "about 10 s").
+
 ## Lab state changes
+
+Storage cleanup on 2026-12-18 (after this run): the failed Docker build VM
+`almalinux-9-cloud-01` and 48 orphan cloud-init config drive disks (left by the
+test scripts' `xe vm-uninstall`) were deleted; the Dev host SR went from 390 to
+310 GB allocated, so finding 23 no longer applies. The two stale job
+directories (finding 24) were removed.
 
 - The administrator's failed build VM `almalinux-9-cloud-01` (Docker request,
   18:48 JST) was running; it was **halted, not deleted**, before the live
