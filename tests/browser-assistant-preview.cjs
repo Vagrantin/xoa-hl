@@ -16,7 +16,7 @@ const files=new Map([['/docs/assistant-preview.html','text/html'],['/SOURCES/ass
    if(await page.locator('dt').count()!==9)throw new Error('Incomplete proposal fields');
    await page.screenshot({path:path.join(output,`assistant-preview-${lang}.png`),fullPage:true});
    await page.locator('.xoa-assistant__approve').click();
-   await page.waitForFunction(()=>/approved|approuvée|承認しました/.test(document.querySelector('[role=status]').textContent));
+   await page.waitForFunction(()=>[...document.querySelectorAll('[role=status]')].some(e=>/approved|approuvée|承認しました/.test(e.textContent)));
    await page.locator('.xoa-assistant__input').fill('A second synthetic request');
    await page.locator('.xoa-assistant__send').click();
    await page.waitForFunction(()=>document.querySelectorAll('.xoa-assistant__message--user').length===2);
