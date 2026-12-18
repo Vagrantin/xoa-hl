@@ -701,9 +701,14 @@ class ModelReview20261218(unittest.TestCase):
             result, _ = plan(text, {**self.PLAIN_ALMA, 'intent': 'other'})
             self.assertEqual(result['kind'], 'proposal', text)
             self.assertTrue(result['decisions']['slm_overruled'])
-            # Laya then decides, even with the template matched by the OS name.
+            # When Laya also reads "not a creation", the assistant asks; "yes" plans it.
             result, _ = plan(text, {**self.PLAIN_ALMA, 'intent': 'other'}, laya=LayaWith(0.7))
-            self.assertEqual(result['kind'], 'refusal', text)
+            self.assertEqual((result['kind'], result['options'], result['decisions']['rule']), ('clarify', [], 'confirm_create'), text)
+            self.assertIn('new AlmaLinux', result['text'])
+            result, _ = plan('yes', {**self.PLAIN_ALMA, 'intent': 'other'}, laya=LayaWith(0.7), pending={'request': text, 'options': []})
+            self.assertEqual((result['kind'], result['spec']['template']), ('proposal', 'almalinux-9-cloud'), text)
+            result, _ = plan('no, thanks', {**self.PLAIN_ALMA, 'intent': 'other'}, laya=LayaWith(0.7), pending={'request': text, 'options': []})
+            self.assertNotEqual(result['kind'], 'proposal', text)
         for text in ('Is AlmaLinux 9 supported?', 'Welche AlmaLinux Version ist die neueste', 'AlmaLinux 9 なぜ人気ですか'):
             result, _ = plan(text, {**self.PLAIN_ALMA, 'intent': 'other'})
             self.assertEqual(result['kind'], 'refusal', text)

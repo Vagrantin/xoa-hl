@@ -226,6 +226,7 @@ TEXT = {
         "unknown_vm": "There is no VM named \"{name}\" in this pool, and I cannot change existing VMs anyway. Do you want a new VM named \"{name}\"? Answer \"yes\" to plan it, or describe the VM you want.",
         "vcpus_raised": "raised to the 1 vCPU minimum",
         "one_vm": "I prepare one VM per request; this plan is for the first one.",
+        "confirm_create": "Do you want a new {os} virtual machine? Answer \"yes\" to plan it. I cannot update or change existing VMs.",
     },
     'fr': {
         'refusal': "Je peux seulement préparer de nouvelles machines virtuelles. Je ne peux pas modifier, démarrer, arrêter ou supprimer une VM existante. Pour une nouvelle machine, dites-le, par exemple : « crée une nouvelle VM Debian avec nginx ».",
@@ -284,6 +285,7 @@ TEXT = {
         "unknown_vm": "Il n'y a pas de VM nommée « {name} » dans ce pool, et je ne peux de toute façon pas modifier une VM existante. Voulez-vous une nouvelle VM nommée « {name} » ? Répondez « oui » pour la préparer, ou décrivez la VM voulue.",
         "vcpus_raised": "porté au minimum de 1 vCPU",
         "one_vm": "Je prépare une VM par demande ; cette proposition porte sur la première.",
+        "confirm_create": "Voulez-vous une nouvelle machine virtuelle {os} ? Répondez « oui » pour la préparer. Je ne peux pas mettre à jour ni modifier une VM existante.",
     },
     'ja': {
         'refusal': '新しい仮想マシンの準備のみ行えます。既存の VM の変更、起動、停止、削除はできません。新しいマシンが必要な場合は、例えば「nginx 入りの新しい Debian VM を作って」と書いてください。',
@@ -342,6 +344,7 @@ TEXT = {
         "unknown_vm": "このプールに「{name}」という VM はありません。また、既存の VM は変更できません。「{name}」という名前で新しい VM を作りますか？作る場合は「はい」と答えるか、ほしい VM を説明してください。",
         "vcpus_raised": "最小値の 1 vCPU に拡大",
         "one_vm": "1 回のご依頼で用意できる VM は 1 台です。この提案は 1 台目です。",
+        "confirm_create": "新しい {os} の仮想マシンを作りますか？作る場合は「はい」と答えてください。既存の VM の更新や変更はできません。",
     },
     'de': {
         "refusal": "Ich kann nur neue virtuelle Maschinen vorbereiten. Bestehende VMs kann ich nicht ändern, starten, stoppen oder löschen. Für eine neue Maschine sagen Sie es einfach, zum Beispiel: „Erstelle eine neue Debian-VM mit nginx“.",
@@ -400,6 +403,7 @@ TEXT = {
         "unknown_vm": "In diesem Pool gibt es keine VM namens „{name}“, und bestehende VMs kann ich ohnehin nicht ändern. Möchten Sie eine neue VM namens „{name}“? Antworten Sie „ja“, um sie zu planen, oder beschreiben Sie die gewünschte VM.",
         "vcpus_raised": "auf das Minimum von 1 vCPU angehoben",
         "one_vm": "Ich bereite pro Anfrage eine VM vor; dieser Vorschlag gilt für die erste.",
+        "confirm_create": "Möchten Sie eine neue virtuelle Maschine mit {os}? Antworten Sie „ja“, um sie zu planen. Bestehende VMs kann ich weder aktualisieren noch ändern.",
     },
     'es': {
         "refusal": "Solo puedo preparar máquinas virtuales nuevas. No puedo cambiar, arrancar, detener ni eliminar las existentes. Para una máquina nueva, dígalo, por ejemplo: «crea una VM Debian nueva con nginx».",
@@ -458,6 +462,7 @@ TEXT = {
         "unknown_vm": "No hay ninguna VM llamada «{name}» en este pool y, de todos modos, no puedo cambiar las VM existentes. ¿Quiere una VM nueva llamada «{name}»? Responda «sí» para prepararla o describa la VM que quiere.",
         "vcpus_raised": "subido al mínimo de 1 vCPU",
         "one_vm": "Preparo una VM por petición; esta propuesta es para la primera.",
+        "confirm_create": "¿Quiere una máquina virtual nueva con {os}? Responda «sí» para prepararla. No puedo actualizar ni cambiar las VM existentes.",
     },
 }
 SIZE_LABEL = {'en': {k: k for k in SIZES}, 'fr': {'tiny': 'minuscule', 'small': 'petite', 'medium': 'standard', 'large': 'grande'},
@@ -864,13 +869,13 @@ def plan(message, laya_factory=Laya):
         pending = None
     text, fixes = spelled(text)
     bare = re.sub(r'[\s!.。！、,]+$', '', text)
-    # Answer to "no VM has that name, a new one?" (a question without options): assent plans it, anything else is a new request.
-    asked_name = None
+    # Answer to "a new VM?" (a question without options): assent plans the asked request, anything else is a new request.
+    accepted, asked_name = False, None
     if pending and not pending['options']:
-        if is_confirm(text) or (vague(text) and any(has_word(text, word) for word in STRONG_CREATE)):
-            asked_name = unknown_vm(normalize(pending['request'][:16384]), data)
-        pending = pending if asked_name else None
-    if not asked_name and (is_confirm(text) or (previous and bare in CONFIRM_ONLY)):
+        accepted = is_confirm(text) or (vague(text) and any(has_word(text, word) for word in STRONG_CREATE))
+        asked_name = unknown_vm(normalize(pending['request'][:16384]), data) if accepted else None
+        pending = pending if accepted else None
+    if not accepted and (is_confirm(text) or (previous and bare in CONFIRM_ONLY)):
         if previous and message.get('proposal_pending') is True:
             return {'kind': 'confirm', 'text': words['confirm'], 'decisions': {}}
         if pending:
@@ -1004,6 +1009,10 @@ def plan(message, laya_factory=Laya):
     needed = 0.85 if reading and reading['intent'] == 'create' else 0.5
     if intent and intent['choice'] == 'other' and intent['p'] >= needed and not named_template \
             and (not matched_template or decisions.get('slm_overruled')) and not follow_up:
+        if decisions.get('slm_overruled'):
+            # Both models read "not a creation", the words read an OS request ("Windows Server 2022 à jour"): ask.
+            decisions['rule'] = 'confirm_create'
+            return {'kind': 'clarify', 'options': [], 'decisions': decisions, 'text': words['confirm_create'].format(os=os_label)}
         return {'kind': 'refusal', 'text': words['refusal'], 'decisions': decisions}
     lines = []
     # Template
