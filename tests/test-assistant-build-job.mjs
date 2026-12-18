@@ -28,11 +28,12 @@ function harness(script, jobSpec = spec) {
 
 // Happy path: installing, then all checks pass.
 {
-  let probes = 0
+  let probes = 0, statusAtFinish = null
   const { job, calls, records } = harness(message => {
     if (message.op === 'prepare') { assert.equal(message.appliance_address, '192.168.0.60'); assert.deepEqual(message.admin_keys, ['ssh-ed25519 AAAAadmin']); return { cloud_config: '#cloud-config\n{}\n', admin_access: false } }
     if (message.op === 'probe') return ++probes < 3 ? { phase: 'installing', ip: '192.168.0.80' } : { phase: 'checked', ip: '192.168.0.80', ok: true, checks: [] }
-    if (message.op === 'finish') return { revoked: true }
+    // The account is closed before the page may show "ready".
+    if (message.op === 'finish') { statusAtFinish = job.view().status; return { revoked: true } }
     throw new Error('unexpected ' + message.op)
   })
   await job.create()
@@ -45,6 +46,7 @@ function harness(script, jobSpec = spec) {
   const view = job.view()
   assert.equal(view.status, 'ready'); assert.equal(view.ip, '192.168.0.80'); assert.equal(view.terminal, true)
   assert.ok(records.some(([event]) => event === 'build_ready'))
+  assert.notEqual(statusAtFinish, 'ready')
 }
 
 // Repair path: a failed service check, the agent installs a corrected package, then passes.

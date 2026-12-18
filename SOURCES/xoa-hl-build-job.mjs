@@ -131,9 +131,9 @@ export function createBuildJob({ proposalId, request, spec: approved, bindings, 
   }
 
   async function finish(status, reason = null) {
-    view.status = status; view.reason = reason; view.phase = null
-    // Revoke the build account on the VM and drop the job keys, whatever the outcome.
+    // Revoke the build account on the VM and drop the job keys first: "ready" means the account is closed.
     if (view.vm_id) await agentCall('finish', { ip: view.ip }).catch(() => {})
+    view.status = status; view.reason = reason; view.phase = null
     await record(status === 'ready' ? 'build_ready' : 'build_failed', { reason, vm_id: view.vm_id, ip: view.ip,
       checks: view.checks, steps: history }).catch(() => {})
   }
