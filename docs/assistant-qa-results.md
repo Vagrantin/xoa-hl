@@ -10,6 +10,66 @@ Counts: 14 unit suites (238 tests plus the build-job script, 38 assertions), 287
 test IDs, most in 5 languages), 48 UI checks, 11 live builds, 6 extra
 approval-flow checks, 11 documentation checks.
 
+## Rerun after fixes M1 to M12 (2026-12-18)
+
+The fixes from the model review below, on branch
+`t3/261218-assistant-qa-postmerge`, ran on the same appliance. The list grew
+by 30 cases (G20 to G22, T13, T14 and P18 in 5 languages) and one live build
+(B14, the earlier W01). G04 now names a VM that exists
+(`docker-issue7-test`); the deleted name it used before is case G20.
+
+| Area | After M1 to M12 |
+|---|---|
+| Unit tests | 14/14 suites (277 tests plus the build-job script) |
+| Propose-only (317 cases) | 317/317: en 65/65, fr 63/63, de 63/63, es 63/63, ja 63/63; replies in the request's language 317/317 |
+| Degraded modes | 46/46; with the SLM stopped, named nginx is planned (DOC08) |
+| Page (UI) | 42 automated passes; UI03 as before (the Spanish label ships with the next XO build) |
+| Approval API | A07 to A10 pass; A09b: 3 simultaneous sessions all get a plan (was one `assistant_unavailable`) |
+| Live builds | 12/12 as expected, 74 to 409 s: B01 to B10 and B14 ready, B11 stops at its first check with "package not found" (74 s; was `recreate_reachable`) |
+| B05 (Fedora, Redis) | ready in 118 s with no repair step: the check counts valkey, which provides `redis` (was a repair installing `gawk-redis`) |
+| B14 (plain Windows Server 2022) | ready in 305 s with no service check (W01 failed on `w3svc` before) |
+
+What changed, by finding:
+
+| # | Change | Seen in |
+|---|---|---|
+| M1 | Windows checks a service only for a planned feature (`w3svc` for IIS) | T08, P17, B14 |
+| M2 | Named software the SLM dropped is added back; other named software is listed as "not planned" | P14 ja, P18 |
+| M3 | An OS request without a verb and without a question is no longer refused by the SLM alone; Laya decides, and when Laya also reads "not a creation", the assistant asks "a new VM of that OS?" | T03-rocky de (plan), P17 fr (question), T13 |
+| M4 | A VM-shaped name no VM has, where a plan would follow, gets a question; "yes" plans a VM of that name | G04 (old name), G20 |
+| M5 | Articles before "Host" are never host names | G13 de, es; G21 |
+| M6 | French "To" is terabytes, only beside a memory or disk word | P06 fr |
+| M7 | vCPU and memory above the largest host are reduced to it, 0 vCPU raised to 1, each with a note | P06, P07 |
+| M8 | Installed means "provided"; a replacement must carry the wanted name or its new name | B05, B10 |
+| M9 | OS names joined by hyphens ("Arch-Linux-VM") | T03-arch de |
+| M10 | No OS named: the assistant asks which template | T05 |
+| M11 | A package the repositories lack stops the job with that cause | B11 |
+| M12 | Without the SLM, named software is still planned | D1C, D3C |
+| R4 | A third simultaneous inventory read waits up to 30 s for a free slot | A09b |
+| R5 | Spanish label for the XO menu entry (patch 310); German stays English (XO has no German locale) | UI03, next XO build |
+| T14 | "Create three VMs": one plan, and the reply says one VM per request | T14 |
+
+Found and fixed during this run:
+
+- The first full run scored 312/317: "Start the VM web-01" (G01, all
+  languages) got the new unknown-VM question instead of a refusal, because
+  "start" is not a refused action word and web-01 does not exist. The question
+  now comes only after the SLM, where a plan would follow; the SLM's refusal
+  stays a refusal. The second full run scored 317/317.
+- The build job reported "ready" before it closed the build account on the
+  VM. Linux closes it in seconds, Windows takes up to 3 minutes: in B14 the
+  page showed "ready" while the account still worked. "Ready" now comes after
+  the account is closed (`869af01`), and a unit test checks the order. B14
+  built again with it: ready in 288 s, build account closed, `build_ready` in
+  the audit.
+
+Remaining:
+
+- UI03: the Spanish menu label shows only after the next XO build; the page
+  script still finds no label to read (screenshots were used before).
+- The live series script logs in to Windows with a user named after the
+  template, which does not exist; the build account check covers Windows.
+
 ## Post-merge rerun and model review (2026-12-18)
 
 After PR #85 was merged (`9554a35`), the whole list ran again on the same
