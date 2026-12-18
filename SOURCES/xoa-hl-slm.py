@@ -183,6 +183,8 @@ WINDOWS_BASE = {'openssh', 'opensshserver', 'sshd', 'ssh', 'cloudbaseinit', 'clo
 def windows_base(name):
     key = re.sub(r'[^a-z0-9]', '', name.lower())
     return key in WINDOWS_BASE or key.rstrip('s') in WINDOWS_BASE or key.startswith('windows')
+# Windows features that run a service of their own: IIS, DNS, DHCP.
+WINDOWS_SERVICE_OF = {'web-server': 'w3svc', 'dns': 'dns', 'dhcp': 'dhcpserver'}
 # IIS is named the same in every language; the model sometimes drops it or uses the product name.
 # ASCII lookarounds: Japanese text puts kana right after "IIS", which \b would not split.
 IIS = re.compile(r'(?<![a-z])iis(?![a-z])', re.I)
@@ -211,16 +213,31 @@ def extract(slm, request, templates):
     family = {t['name']: t.get('family') for t in templates}.get(plan.get('template')) if isinstance(plan, dict) else None
     if isinstance(plan, dict) and isinstance(plan.get('packages'), list) and isinstance(plan.get('services'), list):
         hygiene(plan, request, family)
-    if family == 'windows' and isinstance(plan.get('packages'), list) and isinstance(plan.get('services'), list):
-        # The template already holds these; the OS name is never a feature.
-        packages = ['web-server' if p.startswith('iis') else p for p in plan['packages']]
-        services = ['w3svc' if s.startswith('iis') else s for s in plan['services']]
-        if IIS.search(request):
-            packages, services = ['web-server'] + packages, ['w3svc'] + services
-            plan['ports'] = sorted(set(plan.get('ports') or []) | {80})[:3]
-        plan['packages'] = list(dict.fromkeys(p for p in packages if not windows_base(p)))[:4]
-        plan['services'] = list(dict.fromkeys(s for s in services if not windows_base(s)))[:3]
+        if family == 'windows':
+            windows_features(plan, request)
     return plan, ms
+
+
+def windows_features(plan, request):
+    """Windows features from the plan or IIS in the request; a service is checked only for a kept feature."""
+    # The template already holds its parts; the OS name is never a feature.
+    packages = ['web-server' if p.startswith('iis') else p for p in plan['packages']]
+    if IIS.search(request):
+        packages = ['web-server'] + packages
+        plan['ports'] = sorted(set(plan.get('ports') or []) | {80})[:3]
+    plan['packages'] = list(dict.fromkeys(p for p in packages if not windows_base(p)))[:4]
+    # The model names services nobody asked for (w3svc, wscsvc); a plain Windows plan then fails its build.
+    plan['services'] = [WINDOWS_SERVICE_OF[p] for p in plan['packages'] if p in WINDOWS_SERVICE_OF][:3]
+
+
+def without_model(request, family):
+    """The plan when the SLM is down: software the request names, with its service, and IIS on Windows."""
+    plan = {'packages': [], 'services': [], 'ports': []}
+    if family:
+        hygiene(plan, request, family)
+        if family == 'windows':
+            windows_features(plan, request)
+    return plan
 
 
 def asked_text(request):
@@ -275,6 +292,11 @@ def hygiene(plan, request, family):
         packages = ['web-server' if family == 'windows' else 'nginx']
         services = ['w3svc'] if family == 'windows' else []
         plan['ports'] = sorted(set(plan.get('ports') or []) | {80})
+    # Software the request names but the model dropped comes back under the family's package name.
+    for word in named_software(request):
+        name = named_package(word, family)
+        if name and not any(grounded(p, word) for p in packages):
+            packages.append(name)
     if any(DOCKER_LIKE.search(p) for p in packages) or (says('docker', asked) and any(DOCKER_LIKE.search(s) for s in services)):
         packages = ['docker'] + [p for p in packages if not DOCKER_LIKE.search(p)]
     services = [s for s in services if not DOCKER_LIKE.search(s)]
@@ -292,6 +314,23 @@ def hygiene(plan, request, family):
     left = [word for word in named_software(request) if not any(grounded(p, word) for p in kept)]
     if len(packages) > 4 or (len(kept) == 4 and left):
         plan['left_out'] = (left or packages[4:])[:4]
+    elif left:
+        # Named, but no package name this family is sure to have: say so instead of dropping it silently.
+        plan['not_planned'] = left[:4]
+
+
+def named_package(word, family):
+    """The family's package for software the request names, or None (vendor repository, or no sure name)."""
+    if family in (None, 'windows'):
+        return None
+    names = {'docker': 'docker', 'nginx': 'nginx', 'memcached': 'memcached', 'haproxy': 'haproxy', 'git': 'git', 'curl': 'curl',
+             'podman': 'podman', 'samba': 'samba', 'squid': 'squid',
+             'redis': 'redis-server' if family == 'debian' else 'redis',
+             'postgresql': 'postgresql-server' if family in ('rhel', 'suse') else 'postgresql',
+             'mariadb': 'mariadb-server' if family in ('debian', 'rhel') else 'mariadb',
+             'apache': {'debian': 'apache2', 'rhel': 'httpd', 'suse': 'apache2', 'arch': 'apache', 'alpine': 'apache2'}.get(family)}
+    names['postgres'] = names['postgresql']
+    return names.get(word)
 
 
 # Repair: the model picks one step from a closed catalog. It never names a VM,

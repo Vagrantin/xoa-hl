@@ -30,7 +30,7 @@ REVISION = 'e4e9ddf21a7b1903b7acffd8814ad4307bf63a67'
 def inventory(now=None, templates=None):
     disk = lambda gb, sr='sr-local': [{'userdevice': '0', 'size_bytes': gb * GIB, 'sr_id': sr}]
     return {'version': 3, 'complete': True, 'observed_at': now if now is not None else time.time(), 'data': {
-        'hosts': [{'id': 'h1', 'name': 'dev72', 'cpus': 8, 'memory_free_mb': 6000, 'enabled': True, 'running': True}],
+        'hosts': [{'id': 'h1', 'name': 'dev72', 'cpus': 8, 'memory_free_mb': 6000, 'memory_total_mb': 32768, 'enabled': True, 'running': True}],
         'srs': [{'id': 'sr-local', 'name': 'Local storage', 'free_gb': 400, 'eligible_hosts': ['h1']},
                 {'id': 'sr-nfs', 'name': 'NAS NFS', 'free_gb': 900, 'eligible_hosts': ['h1']}],
         'networks': [{'id': 'n1', 'name': 'Storage 10G', 'eligible_hosts': ['h1'], 'management': False},
@@ -136,7 +136,7 @@ class Planning(unittest.TestCase):
         self.assertIn('raised', result['text'])
 
     def test_large_size_is_clamped_to_host_memory(self):
-        snapshot = inventory(); snapshot['data']['hosts'][0]['memory_free_mb'] = 3000
+        snapshot = inventory(); snapshot['data']['hosts'][0].update(memory_free_mb=3000, memory_total_mb=3000)
         result = plan('a powerful debian-12-cloud vm', FakeLaya({'intent': {'choice': 'create', 'p': 0.9}}), snapshot=snapshot)
         self.assertEqual((result['spec']['vcpus'], result['spec']['memory_mb']), (8, 2560))
         self.assertIn('reduced', result['text'])
