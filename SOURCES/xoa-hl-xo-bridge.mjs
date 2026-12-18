@@ -11,6 +11,7 @@ const CONFIG = '/etc/xoa-hl/assistant.json'
 const COMMAND = '/usr/libexec/xoa-hl/assistant/xoa-hl-proposal-command.py'
 const ENGINE = '/usr/libexec/xoa-hl/assistant/xoa-hl-laya-engine.py'
 const BUILD_AGENT = '/usr/libexec/xoa-hl/assistant/xoa-hl-build-agent.py'
+const READ_WAIT_MS = 30000
 // Windows checks over SSH can take several minutes on a busy machine.
 const AGENT_TIMEOUTS = { prepare: 30000, probe: 300000, plan: 240000, apply: 960000, finish: 300000 }
 const LOCALES = new Set(['en', 'fr', 'ja', 'de', 'es'])
@@ -146,7 +147,11 @@ export function createBridge({ isEnabled = enabled, readConfig = loadConfig, com
     }
     const call = (action, args) => command({ owner, session, action, ...args })
     const collect = async () => {
-      if (collecting >= 2) unavailable()
+      // Two reads at a time; a third waits up to 30 s for a free slot instead of failing.
+      for (const deadline = Date.now() + READ_WAIT_MS; collecting >= 2;) {
+        if (Date.now() > deadline || closed) unavailable()
+        await new Promise(resolve => setTimeout(resolve, 100))
+      }
       collecting++
       try { return await inventory(xo) } finally { collecting-- }
     }

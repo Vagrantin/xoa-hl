@@ -52,6 +52,18 @@ test('approval resolves ownership first and uses fresh server inventory', async 
   assert.deepEqual(f.commands.at(-1).snapshot, { fresh: true })
   assert.equal(f.commands.at(-1).owner, 'alice')
 })
+test('a third simultaneous inventory read waits for a free slot instead of failing', async () => {
+  let reading = 0, most = 0
+  const inventory = async () => { most = Math.max(most, ++reading); await new Promise(r => setTimeout(r, 150)); reading--; return { fresh: true } }
+  const f = fixture({ inventory, maxSessions: 3 })
+  const users = ['alice', 'bob', 'carol'].map(id => {
+    const connection = new EventEmitter(); connection.user = id; connection.get = () => connection.user
+    return { apiContext: { user: { id, permission: 'admin' }, permission: 'admin', connection }, getUser: async () => ({ permission: 'admin' }) }
+  })
+  const results = await Promise.all(users.map(async xo => (await f.bridge.conversation(xo)).decide('proposal', 'approve')))
+  assert.deepEqual(results.map(r => r.created), [false, false, false])
+  assert.equal(most, 2)
+})
 test('foreign proposal and invalid decisions cannot trigger inventory/approval', async () => {
   const f = fixture(), c = await f.bridge.conversation(f.xo)
   await assert.rejects(c.decide('foreign', 'approve'))
