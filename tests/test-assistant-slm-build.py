@@ -718,6 +718,8 @@ class ModelReview20261218(unittest.TestCase):
         self.assertEqual((result['kind'], result['options'], result['decisions']['rule']), ('clarify', [], 'unknown_vm'))
         self.assertIn('no VM named "almalinux-9-cloud-01"', result['text'])
         self.assertIn('keine VM namens „web-07“', plan('Gib web-07 mehr RAM', WEB, locale='de')[0]['text'])
+        # The SLM's refusal stays a refusal: "Start the VM web-01" is no question about a new VM.
+        self.assertEqual(plan('Start the VM web-07', {**WEB, 'intent': 'other'})[0]['kind'], 'refusal')
         asked = {'request': 'Give almalinux-9-cloud-01 4 GB of RAM', 'options': []}
         result, _ = plan('yes', self.PLAIN_ALMA, pending=asked)
         self.assertEqual(result['kind'], 'proposal', result['text'])

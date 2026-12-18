@@ -903,9 +903,6 @@ def plan(message, laya_factory=Laya):
     if follow_up:
         earlier, more = spelled(normalize(refused[:8192]).strip())
         text, raw, fixes = earlier + '\n' + text, refused[:8192] + '\n' + raw, more + fixes
-    elif not pending and unknown_vm(text, data, previous):
-        name = unknown_vm(text, data, previous)
-        return {'kind': 'clarify', 'options': [], 'decisions': {'rule': 'unknown_vm'}, 'text': words['unknown_vm'].format(name=name)}
     elif not pending and len(templates) > 1 and vague(text):
         # A request naming nothing ("create a new one"): ask, never let a model pick at random.
         options = sorted(t['name'] for t in templates)
@@ -990,6 +987,11 @@ def plan(message, laya_factory=Laya):
                     return {'kind': 'refusal', 'text': words['refusal'], 'decisions': decisions}
                 # Laya then decides, even with the template matched by the OS name.
                 decisions['slm_overruled'] = True
+    # A name no VM has, where a plan would follow ("give web-07 4 GB"): ask; a refusal above stays a refusal.
+    name = unknown_vm(answer, data, previous) if not (correction or pending or follow_up) else None
+    if name:
+        decisions['rule'] = 'unknown_vm'
+        return {'kind': 'clarify', 'options': [], 'decisions': decisions, 'text': words['unknown_vm'].format(name=name)}
     if follow_up:
         decisions['follow_up'] = True
     slm_template = reading['template'] if reading and reading['template'] in by_name else None
