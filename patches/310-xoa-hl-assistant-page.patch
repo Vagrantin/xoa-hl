@@ -1,3 +1,15 @@
+diff --git a/packages/xo-web/src/common/intl/locales/es.js b/packages/xo-web/src/common/intl/locales/es.js
+index d7a520ef7..e40b95e08 100644
+--- a/packages/xo-web/src/common/intl/locales/es.js
++++ b/packages/xo-web/src/common/intl/locales/es.js
+@@ -3800,6 +3800,7 @@ export default {
+ 
+   // XOA-HL appliance updates
+   settingsXoaHlUpdatesPage: 'Actualizaciones de XOA-HL',
++  xoaAssistantPage: 'Asistente de VM',
+   xoaHlAutomaticUpdates: 'Actualizaciones automáticas',
+   xoaHlAutomaticUpdatesConfirm: 'Entiendo que las actualizaciones desatendidas pueden reiniciar servicios y dejar pendiente un reinicio del dispositivo.',
+   xoaHlAutomaticUpdatesDisabled: 'La instalación automática está desactivada de forma predeterminada.',
 diff --git a/packages/xo-web/src/common/intl/locales/fr.js b/packages/xo-web/src/common/intl/locales/fr.js
 index f18bdb560..da9cc2d27 100644
 --- a/packages/xo-web/src/common/intl/locales/fr.js
