@@ -65,6 +65,9 @@ function harness(script, jobSpec = spec) {
   assert.equal(job.view().status, 'ready')
   assert.deepEqual(applied.packages, ['nginx-light'])
   assert.equal(job.view().steps.find(step => step.kind === 'decision').action, 'install_packages')
+  // The page names what a step installs.
+  assert.deepEqual(job.view().steps.filter(step => step.kind !== 'created' && step.kind !== 'passed').map(step => [step.kind, step.packages, step.services]),
+    [['decision', ['nginx-light'], ['nginx']], ['applied', ['nginx-light'], ['nginx']]])
 }
 
 // A repair replaces only the failing name; the next probe is told a repair ran.

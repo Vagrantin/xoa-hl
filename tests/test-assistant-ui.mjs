@@ -172,6 +172,23 @@ test('a build shows its progress and polls until it ends', async () => {
   ui.panel.destroy()
 })
 
+test('build steps name the action and its packages in the page language, never the model reason', () => {
+  const software = { family: 'debian', packages: ['nginx'], services: ['nginx'], ports: [80], hard_ports: [] }
+  const live = plan({ mode: 'live', live_execution_available: true, spec: { ...spec, software } })
+  const steps = [{ kind: 'decision', action: 'install_packages', packages: ['nginx-light'], services: [], reason: 'fixed policy: retry' },
+    { kind: 'applied', action: 'install_packages', packages: ['nginx-light'], services: [], ok: true },
+    { kind: 'decision', action: 'give_up', refused: 'package_not_found', reason: 'package not found: foo' }]
+  const ui = setup({ locale: 'fr' })
+  assert.equal(ui.panel.showProposal({ ...live, status: 'building', created: true, vm_id: 'vm-9',
+    build: { status: 'repairing', steps, terminal: false, ip: null, admin_access: true, reason: null } }), true)
+  const shown = ui.document.body.textContent
+  assert.ok(shown.includes('Étape suivante : installer nginx-light'), shown)
+  assert.ok(shown.includes('Fait : installer nginx-light'))
+  assert.ok(shown.includes('Étape suivante : arrêter (refusé : ' + messages.fr.buildReasons.package_not_found + ')'))
+  assert.ok(!shown.includes('fixed policy') && !shown.includes('install_packages') && !shown.includes('package not found'))
+  ui.panel.destroy()
+})
+
 test('a plan that upgrades every package says so on the card', () => {
   for (const [upgrade, shown] of [[true, true], [undefined, false]]) {
     const software = { family: 'rhel', packages: ['docker'], services: ['docker'], ports: [], hard_ports: [], ...(upgrade ? { upgrade } : {}) }

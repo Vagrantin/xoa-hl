@@ -277,6 +277,18 @@ test('an answer to a template question carries the original request', async () =
   await c.send('another one', 'en')
   assert.equal(f.seen.engine[2].pending, null)
 })
+test('after a plan with a guessed OS, the next turn gets its request and a swap is audited whole', async () => {
+  const f = liveFixture({ engineResult: message => message.request === 'I need a web server'
+    ? { kind: 'proposal', text: 'Here', spec, decisions: { os_guess: 'debian-13-cloud' } }
+    : message.previous_request ? { kind: 'proposal', text: 'Here', spec, decisions: { os_swap: true } }
+      : { kind: 'proposal', text: 'Here', spec } })
+  const c = await f.bridge.conversation(f.xo)
+  await c.send('I need a web server', 'en')
+  await c.send('AlmaLinux instead', 'en')
+  await c.send('Debian instead', 'en')
+  assert.deepEqual(f.seen.engine.map(m => m.previous_request), [null, 'I need a web server', null])
+  assert.equal(f.commands.filter(m => m.action === 'propose')[1].request, 'I need a web server\nAlmaLinux instead')
+})
 test('live creation is the default when the setting is absent', async () => {
   const f = liveFixture(); delete f.config.live_creation
   const reply = await (await f.bridge.conversation(f.xo)).send('a build VM', 'en')

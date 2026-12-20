@@ -87,10 +87,11 @@ class EngineWithSlm(unittest.TestCase):
         self.assertEqual(spec['software'], {'family': 'debian', 'packages': ['nginx'], 'services': ['nginx'], 'ports': [80, 443], 'hard_ports': [80]})
         self.assertEqual((spec['vcpus'], spec['memory_mb']), (2, 2048))
         self.assertIn('install nginx', result['text'])
-        # Without an OS the model reads every template, then the assistant asks which one.
+        # Without an OS the model reads every template; its pick is planned with a note naming the OS.
         result, calls = plan('a small web server on port 80', WEB)
         self.assertIn('blank-disk', calls[0])
-        self.assertEqual(result['kind'], 'clarify')
+        self.assertEqual(result['kind'], 'proposal')
+        self.assertEqual(result['decisions']['os_guess'], 'debian-13-cloud')
 
     def test_slm_other_intent_refuses(self):
         result, _ = plan('make a VM and then wipe the host', {**WEB, 'intent': 'other'})
@@ -467,9 +468,9 @@ class AdministratorTest20261216(unittest.TestCase):
         self.assertEqual(proposals.validate(spec, inventory(), time.time())['software']['upgrade'], True)
 
     def test_laya_needs_high_confidence_against_an_slm_creation(self):
-        # No OS named: the assistant asks which one, but Laya at 0.63 does not refuse.
+        # No OS named: the SLM's pick is planned with a note, and Laya at 0.63 does not refuse.
         result, _ = plan('a box for the team, up to date', {**WEB, 'template': 'debian-13-cloud'}, laya=LayaWith(0.63))
-        self.assertEqual(result['kind'], 'clarify')
+        self.assertEqual(result['kind'], 'proposal')
         result, _ = plan('a box for the team', {**WEB, 'template': 'none'}, laya=LayaWith(0.9))
         self.assertEqual(result['kind'], 'refusal')
 
@@ -615,7 +616,7 @@ class QaFixes20261218(unittest.TestCase):
     def test_left_out_packages_are_named(self):
         result, _ = plan('Debian 13 VM with nginx, redis, postgresql, mariadb, memcached and rabbitmq',
                          {**WEB, 'packages': ['nginx', 'redis-server', 'postgresql', 'mariadb-server'], 'left_out': ['memcached', 'rabbitmq']})
-        self.assertIn('left out, at most 4 packages: memcached, rabbitmq', result['text'])
+        self.assertIn('left out (at most 4 packages per VM): memcached, rabbitmq', result['text'])
 
     def test_assent_words_in_german_and_spanish(self):
         for text in ('ja, bitte', 'ja, los', 'sí, adelante', 'vale', 'はい、お願いします'):
@@ -757,10 +758,51 @@ class ModelReview20261218(unittest.TestCase):
             self.assertIsNotNone(engine.os_of(engine.normalize(text)), text)
         self.assertEqual(engine.os_of('erstelle eine arch-linux-vm')[0], 'arch')
 
-    def test_m10_no_os_named_asks(self):
+    def test_m10_no_os_named_plans_with_a_note(self):
         result, _ = plan('I need a web server', WEB)
+        self.assertEqual((result['kind'], result['spec']['template']), ('proposal', 'debian-13-cloud'))
+        self.assertEqual(result['spec']['software']['packages'], ['nginx'])
+        self.assertTrue(result['text'].startswith('No operating system was named, so this VM will run Debian 13 (template debian-13-cloud).'))
+        result, _ = plan("J'ai besoin d'un serveur web", WEB, locale='fr')
+        self.assertIn('cette VM utilisera Debian 13 (modèle debian-13-cloud)', result['text'])
+        # An OS named, or the SLM down (Laya alone), gives no guess.
+        result, _ = plan('I need a Debian web server', WEB)
+        self.assertNotIn('os_guess', result['decisions'])
+        result, _ = plan('I need a web server', engine.slm_module.SlmUnavailable('slm_transport'))
         self.assertEqual(result['kind'], 'clarify')
-        self.assertIn('debian-13-cloud', result['options'])
+
+    def test_m10_a_guess_is_never_windows_unless_the_request_needs_it(self):
+        inv = inventory()
+        inv['data']['templates'].append({'id': 't9', 'name': 'windows-server-2022', 'description': 'Windows Server 2022', 'eligible_hosts': ['h1'],
+                                         'disks': [{'userdevice': '0', 'size_bytes': 32 * GIB, 'sr_id': 'sr1'}], 'vcpus': 2, 'memory_mb': 2048, 'cloud': 'windows'})
+        windows = {**WEB, 'template': 'windows-server-2022', 'packages': ['web-server'], 'services': ['w3svc'], 'ports': [80]}
+        result, calls = plan('I need a web server', windows, inventory=inv)
+        self.assertNotIn('windows-server-2022', calls[0])
+        self.assertNotEqual(result.get('spec', {}).get('template'), 'windows-server-2022')
+        result, calls = plan('I need a web server with IIS', windows, inventory=inv)
+        self.assertIn('windows-server-2022', calls[0])
+        self.assertEqual(result['spec']['template'], 'windows-server-2022')
+
+    def test_checks_are_listed_in_the_reply_language(self):
+        result, _ = plan('Erstelle eine Debian 13 VM mit nginx', WEB, locale='de')
+        self.assertIn('danach Dienst nginx, Port 80, Port 443 prüfen', result['text'])
+        self.assertIn('Vorlage debian-13-cloud, die Vorlage für Debian 13', result['text'])
+        result, _ = plan('nginx 入りの Debian 13 VM を作って', WEB, locale='ja')
+        self.assertIn('その後 サービス nginx、ポート 80、ポート 443 を確認', result['text'])
+
+    def test_m10_another_os_after_a_guess_replans_the_request(self):
+        first, _ = plan('I need a web server', WEB)
+        for answer in ('AlmaLinux instead', 'make it AlmaLinux 9', 'plutôt AlmaLinux'):
+            result, _ = plan(answer, {**WEB, 'template': 'almalinux-9-cloud'}, previous=first['spec'],
+                             previous_request='I need a web server', proposal_pending=True)
+            self.assertEqual((result['kind'], result['spec']['template']), ('proposal', 'almalinux-9-cloud'), answer)
+            self.assertEqual(result['spec']['software']['packages'], ['nginx'], answer)
+            self.assertTrue(result['decisions']['os_swap'], answer)
+        # A full new request is not merged with the earlier one.
+        result, _ = plan('Create a new AlmaLinux 9 VM', {**WEB, 'template': 'almalinux-9-cloud', 'packages': [], 'services': [], 'ports': []},
+                         previous=first['spec'], previous_request='I need a web server')
+        self.assertNotIn('os_swap', result['decisions'])
+        self.assertEqual(result['spec']['software']['packages'], [])
 
     def test_m12_named_software_without_the_slm(self):
         result, _ = plan('Create a Debian 13 VM with nginx', self.DOWN)
