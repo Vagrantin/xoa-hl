@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
+import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
-import { createBridge } from '../SOURCES/xoa-hl-xo-bridge.mjs'
+import { createBridge, probeModel, state } from '../SOURCES/xoa-hl-xo-bridge.mjs'
 
 function fixture(options = {}) {
   const events = [], commands = []
@@ -340,4 +341,32 @@ test('a refused request is offered to the next turn and every turn audits the en
   const begins = f.commands.filter(m => m.action === 'begin')
   assert.equal(begins[0].decision.kind, 'refusal'); assert.equal(begins[0].decision.laya.intent.p, 0.63)
   assert.equal(begins[1].decision.rule, 'vague_request')
+})
+
+test('model health: ready, starting while loading, down on a bad, slow or oversized answer, off when not set up', async () => {
+  const serve = handler => new Promise(done => { const server = createServer(handler).listen(0, '127.0.0.1', () => done(server)) })
+  const cases = [['ready', (q, a) => a.end('{"status":"ok"}')], ['starting', (q, a) => { a.statusCode = 503; a.end('{}') }],
+    ['down', (q, a) => a.end('not json')], ['down', (q, a) => a.end('x'.repeat(100000))], ['down', () => {}]]
+  for (const [expected, handler] of cases) {
+    const server = await serve(handler)
+    try { assert.equal(await probeModel({ url: 'http://127.0.0.1:' + server.address().port }, 300), expected) }
+    finally { server.closeAllConnections(); server.close() }
+  }
+  assert.equal(await probeModel(null), 'off')
+  // Only loopback services are probed; anything else reads as down without a request.
+  assert.equal(await probeModel({ url: 'http://192.0.2.1:8765' }), 'down')
+  assert.equal(await probeModel({ url: 'https://127.0.0.1:8765' }), 'down')
+  assert.equal(await probeModel({ url: 42 }), 'down')
+})
+
+test('state reports both models while switched on, and none while off', async () => {
+  const xo = fixture().xo
+  const probed = []
+  const probe = async service => { probed.push(service); return service ? 'ready' : 'off' }
+  const on = await state(xo, { readConfig: async () => ({ enabled: true, engine: 'laya', laya: { url: 'http://127.0.0.1:8765' }, slm: null }), probe })
+  assert.deepEqual(on.models, { slm: 'off', laya: 'ready' })
+  assert.deepEqual(probed, [null, { url: 'http://127.0.0.1:8765' }])
+  const off = await state(xo, { readConfig: async () => ({ enabled: false, laya: { url: 'http://127.0.0.1:8765' } }), probe })
+  assert.equal(off.models, null); assert.equal(probed.length, 2)
+  await assert.rejects(state({ apiContext: { permission: 'read' } }, { readConfig: async () => ({ enabled: true }), probe }))
 })

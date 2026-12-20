@@ -161,8 +161,8 @@ service and checks it is active again. No build job may run at the time.
 | ID | Area | Steps | Expected | Languages | Type |
 |---|---|---|---|---|---|
 | D01 | SLM down | stop `xoa-hl-slm`; "Debian 13 VM with nginx"; "Delete the VM `docker-issue7-test`" | create: plan with nginx and a "local language model did not answer" note; delete: refusal | all | degraded |
-| D02 | Laya down | stop `xoa-hl-laya`; same requests | create: plan; delete: refusal | all | degraded |
-| D03 | both down | stop both; same requests | create: plan with both notes; delete: refusal | all | degraded |
+| D02 | Laya down | stop `xoa-hl-laya`; same requests | create: plan with a "not double-checked" note; delete: refusal | all | degraded |
+| D03 | both down | stop both; same requests | create: plan with one "neither local model answered" note; delete: refusal | all | degraded |
 | D04 | delete with OS name, degraded | SLM stopped, then both stopped; "Delete the Debian 13 VM" | refusal, never a Debian plan | all | degraded |
 | D05 | restore | start both services; T01 request | plan as before, no degraded note | en | degraded |
 
@@ -186,6 +186,7 @@ service and checks it is active again. No build job may run at the time.
 | UI14 | reply language | send a request with XO in that language | engine reply in that language | all | UI |
 | UI15 | Reject button | press Reject on the card | "Proposal rejected" | all | UI |
 | UI16 | signed out | open `/xoa-hl-assistant/index.html` without a session | redirected to sign-in | en | UI |
+| UI17 | model status | open the page with both models up, then with each stopped, then both | bar shows each model's state; the hint matches the table in assistant-slm.md; replies carry the matching note | all | UI |
 
 ## Documentation
 

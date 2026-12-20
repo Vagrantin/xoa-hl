@@ -208,6 +208,8 @@ TEXT = {
         'name_explicit': 'name {value}',
         'name_generated': 'name {value} (generated, tell me if you want another)',
         'laya_down': 'The local decision model did not answer, so only explicit details were used.',
+        'laya_down_slm': 'The local decision model did not answer, so the language model\'s reading was not double-checked.',
+        'models_down': 'Neither local model answered, so only explicit details were used.',
         'halted': 'Reply "ok" or press Build to create it. It will be created halted.',
         'template_slm': 'template {value}, chosen for your request by the local model',
         'template_os': 'template {value}, the {os} template',
@@ -271,6 +273,8 @@ TEXT = {
         'name_explicit': 'nom {value}',
         'name_generated': 'nom {value} (généré, dites-moi si vous en voulez un autre)',
         'laya_down': "Le modèle de décision local n’a pas répondu : seuls les détails explicites ont été utilisés.",
+        'laya_down_slm': "Le modèle de décision local n’a pas répondu : la lecture du modèle de langage n’a pas été vérifiée une seconde fois.",
+        'models_down': "Aucun des deux modèles locaux n’a répondu : seuls les détails explicites ont été utilisés.",
         'halted': 'Répondez « ok » ou cliquez sur Créer pour la créer. Elle sera créée arrêtée.',
         'template_slm': 'modèle {value}, choisi pour votre demande par le modèle local',
         'template_os': 'modèle {value}, le modèle {os}',
@@ -334,6 +338,8 @@ TEXT = {
         'name_explicit': '名前 {value}',
         'name_generated': '名前 {value}（自動生成。変更する場合はお知らせください）',
         'laya_down': 'ローカルの判定モデルが応答しなかったため、明示された内容のみを使用しました。',
+        'laya_down_slm': 'ローカルの判定モデルが応答しなかったため、言語モデルの読み取り結果は二重確認されていません。',
+        'models_down': 'どちらのローカルモデルも応答しなかったため、明示された内容のみを使用しました。',
         'halted': '作成するには「はい」と返信するか「作成」を押してください。VM は停止状態で作成されます。',
         'template_slm': 'テンプレート {value}（ローカルモデルがご要望から選択）',
         'template_os': 'テンプレート {value}（{os} のテンプレート）',
@@ -397,6 +403,8 @@ TEXT = {
         "name_explicit": "Name {value}",
         "name_generated": "Name {value} (erzeugt, sagen Sie Bescheid, wenn Sie einen anderen möchten)",
         "laya_down": "Das lokale Entscheidungsmodell hat nicht geantwortet, daher wurden nur ausdrückliche Angaben verwendet.",
+        "laya_down_slm": "Das lokale Entscheidungsmodell hat nicht geantwortet, daher wurde die Auswertung des Sprachmodells nicht gegengeprüft.",
+        "models_down": "Keines der beiden lokalen Modelle hat geantwortet, daher wurden nur ausdrückliche Angaben verwendet.",
         "halted": "Antworten Sie „ok“ oder klicken Sie auf Erstellen. Sie wird ausgeschaltet erstellt.",
         "template_slm": "Vorlage {value}, vom lokalen Modell für Ihre Anfrage gewählt",
         "template_os": "Vorlage {value}, die Vorlage für {os}",
@@ -460,6 +468,8 @@ TEXT = {
         "name_explicit": "nombre {value}",
         "name_generated": "nombre {value} (generado, dígame si quiere otro)",
         "laya_down": "El modelo de decisión local no respondió, así que solo se usaron los datos explícitos.",
+        "laya_down_slm": "El modelo de decisión local no respondió, así que la lectura del modelo de lenguaje no se comprobó una segunda vez.",
+        "models_down": "Ninguno de los dos modelos locales respondió, así que solo se usaron los datos explícitos.",
         "halted": "Responda «ok» o pulse Crear para crearla. Se creará apagada.",
         "template_slm": "plantilla {value}, elegida para su petición por el modelo local",
         "template_os": "plantilla {value}, la plantilla de {os}",
@@ -729,7 +739,8 @@ def template_os(template):
 
 def template_label(template):
     """The OS and version a template runs ("Debian 13"), or None."""
-    hit = os_of(normalize(template['name'])) or os_of(normalize(template.get('description') or ''))
+    # Template names write versions with hyphens: "ubuntu-26-04" is Ubuntu 26.04.
+    hit = os_of(re.sub(r'(?<=\d)-(?=\d)', '.', normalize(template['name']))) or os_of(normalize(template.get('description') or ''))
     return hit[1] + (' ' + hit[2] if hit and hit[2] else '') if hit else None
 
 
@@ -1046,7 +1057,10 @@ def plan(message, laya_factory=Laya):
             decisions['laya'] = answers
         except (LayaUnavailable, OSError, ValueError) as exc:
             decisions['laya_error'] = str(exc) if isinstance(exc, LayaUnavailable) else 'laya_unavailable'
-            notes.append(words['laya_down'])
+            if words['slm_down'] in notes:
+                notes[notes.index(words['slm_down'])] = words['models_down']  # one note, not two that contradict
+            else:
+                notes.append(words['laya_down_slm' if reading else 'laya_down'])
     intent = answers.get('intent')
     # Laya alone refuses at 0.5; against an SLM "create" reading it needs 0.85 (it read "up to date" as a change).
     needed = 0.85 if reading and reading['intent'] == 'create' else 0.5

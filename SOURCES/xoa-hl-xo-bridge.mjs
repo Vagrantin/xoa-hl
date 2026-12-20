@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { get as httpGet } from 'node:http'
 import { readFile, rename, writeFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
@@ -348,13 +349,42 @@ export function createBridge({ isEnabled = enabled, readConfig = loadConfig, com
 const bridge = createBridge()
 export const conversation = xo => bridge.conversation(xo)
 
+// One loopback model service: off (not set up), ready, starting (503 while loading) or down.
+// /health needs no key on laya-serve or llama-server, so no key file is read here.
+export function probeModel(service, timeout = 2000) {
+  if (service === null || service === undefined) return Promise.resolve('off')
+  let url
+  try { url = new URL(service.url) } catch { return Promise.resolve('down') }
+  const host = url.hostname.replace(/^\[|\]$/g, '')
+  if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '::1'].includes(host)) return Promise.resolve('down')
+  return new Promise(resolve => {
+    const request = httpGet({ host, port: url.port || 80, path: '/health', agent: false, timeout }, response => {
+      const chunks = []
+      let size = 0
+      response.on('data', bytes => { size += bytes.length; if (size <= 4096) chunks.push(bytes); else request.destroy() })
+      response.on('end', () => {
+        if (response.statusCode === 503) return resolve('starting')
+        try { resolve(response.statusCode === 200 && JSON.parse(Buffer.concat(chunks).toString('utf8'))?.status === 'ok' ? 'ready' : 'down') } catch { resolve('down') }
+      })
+      response.on('error', () => resolve('down'))
+    })
+    request.on('timeout', () => request.destroy())
+    request.on('error', () => resolve('down'))
+    // Any other early end (aborted body, destroyed socket) counts as down; a settled promise ignores it.
+    request.on('close', () => resolve('down'))
+  })
+}
+
 // Admin-only state and switch; reports the package as installed even when switched off.
-export async function state(xo) {
+// models: health of the language model (slm) and decision model (laya), only while switched on.
+export async function state(xo, { readConfig = loadConfig, probe = probeModel } = {}) {
   actor(xo)
-  const config = await loadConfig()
+  const config = await readConfig()
   const on = config?.enabled === true
+  const [slm, laya] = on ? await Promise.all([probe(config.slm ?? null), probe(config.laya ?? null)]) : []
   return { installed: true, enabled: on, chat_available: on && config?.engine === 'laya',
-    live_execution_available: on && liveCreation(config), mode: liveCreation(config) ? 'live' : 'propose_only' }
+    live_execution_available: on && liveCreation(config), mode: liveCreation(config) ? 'live' : 'propose_only',
+    models: on ? { slm, laya } : null }
 }
 export async function setEnabled(xo, value) {
   actor(xo)

@@ -112,6 +112,27 @@ The pictures use demo data.
 - Each chat turn's request and engine reasons (rules, SLM reading, Laya
   answers) go to the audit table, so a test can be reviewed afterwards.
 
+## Model status
+
+![The assistant page bar: the language model shows a red dot and "not answering", the decision model a green dot and "ready", and a yellow line under the bar says what to name in a request](images/assistant-models.en.png)
+
+The pictures use demo data. The numbers on each picture match the notes under it.
+
+- The page asks both services `GET /health` on the loopback (no key needed)
+  when it opens, every 30 seconds while it is visible, and after each reply.
+  The states are ready (green), starting (orange; the language model loads
+  for about 2 s after a start), not answering (red) and not installed (grey
+  ring: no `slm` or `laya` entry in `/etc/xoa-hl/assistant.json`).
+- Hover a model to read its role.
+- What to expect:
+
+| Language model | Decision model | Page hint and replies |
+|---|---|---|
+| ready | ready | No hint. Plain requests work; a request with no OS gets a plan with a note naming the OS |
+| not ready | ready | Name the OS or template and the exact package names; a request with no OS gets a question |
+| ready | not ready | The language model reads each request alone, with no second check that it asks for a new VM |
+| not ready | not ready | Only explicit details are used: OS or template name, size, package names |
+
 ## Templates
 
 Only templates tagged `xoa-hl-cloud=<family>` get a build. The template must

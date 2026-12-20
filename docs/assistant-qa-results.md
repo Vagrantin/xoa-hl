@@ -10,6 +10,31 @@ Counts: 14 unit suites (238 tests plus the build-job script, 38 assertions), 287
 test IDs, most in 5 languages), 48 UI checks, 11 live builds, 6 extra
 approval-flow checks, 11 documentation checks.
 
+## Model status on the page (2026-12-21)
+
+The administrator kept the question for a request with no OS while the SLM is
+down, and asked for a status on the page so users know what to expect.
+
+- The page bar shows the language model (SLM) and the decision model (Laya),
+  each with an icon and a word: ready, starting, not answering, not installed.
+  A hint under the bar says what to name while a model is missing. See
+  "Model status" in assistant-slm.md.
+- The bridge reads each service's loopback `/health` inside `getState`, so the
+  XO API patch is unchanged.
+- Reply notes fixed on the way: with only Laya down, the note no longer says
+  "only explicit details were used" (the SLM did read the request); with both
+  down, one note replaces two that contradicted each other. The OS note now
+  gives the full version from hyphenated template names ("Ubuntu 26.04", it
+  said "Ubuntu 26").
+
+| Area | Result |
+|---|---|
+| Unit suites | 14/14 pass (new: health check, state, hint, status in 5 languages, notes, labels) |
+| Page, live | status read in 5 languages with both models up; SLM stopped, Laya stopped, both stopped: bar, hint and reply notes match (UI17) |
+| SLM start | `/health` answers 503 (shown as "starting") for about 2 s, then ready |
+| Degraded modes | 46/46 |
+| T05 and T15 | 10/10, note "Ubuntu 26.04" |
+
 ## No OS named, and the translation review (2026-12-20)
 
 Changes after the administrator's review:

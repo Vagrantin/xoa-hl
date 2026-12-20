@@ -783,6 +783,24 @@ class ModelReview20261218(unittest.TestCase):
         self.assertIn('windows-server-2022', calls[0])
         self.assertEqual(result['spec']['template'], 'windows-server-2022')
 
+    def test_decision_model_down_note_says_what_was_used(self):
+        def down(config):
+            raise engine.LayaUnavailable('laya_transport')
+        laya_down = type('Down', (), {'__call__': lambda self, config: down(config)})()
+        result, _ = plan('I need a web server', WEB, laya=laya_down)
+        self.assertEqual(result['kind'], 'proposal')
+        self.assertTrue(result['text'].startswith(engine.TEXT['en']['laya_down_slm']))
+        self.assertNotIn(engine.TEXT['en']['laya_down'], result['text'])
+        result, _ = plan('I need a Debian 13 web server', engine.slm_module.SlmUnavailable('slm_transport'), laya=laya_down)
+        self.assertTrue(result['text'].startswith(engine.TEXT['en']['models_down'] + '\n'))
+        for key in ('slm_down', 'laya_down', 'laya_down_slm'):
+            self.assertNotIn(engine.TEXT['en'][key], result['text'])
+
+    def test_template_labels_read_hyphenated_versions(self):
+        for name, label in [('ubuntu-26-04-cloud', 'Ubuntu 26.04'), ('alpine-3-23-cloud', 'Alpine Linux 3.23'), ('debian-13-cloud', 'Debian 13'),
+                            ('windows-server-2022', 'Windows Server 2022')]:
+            self.assertEqual(engine.template_label({'name': name}), label)
+
     def test_checks_are_listed_in_the_reply_language(self):
         result, _ = plan('Erstelle eine Debian 13 VM mit nginx', WEB, locale='de')
         self.assertIn('danach Dienst nginx, Port 80, Port 443 prüfen', result['text'])
