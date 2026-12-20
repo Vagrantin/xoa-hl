@@ -10,6 +10,36 @@ Counts: 14 unit suites (238 tests plus the build-job script, 38 assertions), 287
 test IDs, most in 5 languages), 48 UI checks, 11 live builds, 6 extra
 approval-flow checks, 11 documentation checks.
 
+## No OS named, and the translation review (2026-12-20)
+
+Changes after the administrator's review:
+
+- No OS named ("I need a web server"): the SLM picks a Linux template and the
+  reply starts with a note naming the OS ("No operating system was named, so
+  this VM will run Ubuntu 26.04 ..."). Windows is offered to the SLM only when
+  the request names Windows-only software (IIS, Active Directory). A short
+  reply naming another OS ("AlmaLinux 9 instead") plans the same request on
+  that OS (new case T15). With the SLM down, Laya alone still asks.
+- Translation review of every reply text (61 keys) and page text (114 keys)
+  in fr, de, es and ja: no key missing. Fixed: the check list ("Dienst nginx,
+  Port 80", "サービス nginx、ポート 80"), the build steps (localized action and
+  package name instead of `install_packages` and the model's English reason),
+  German "die Vorlage für AlmaLinux 9", the "left out" line in all languages,
+  French typographic apostrophes and Mio/Gio labels, and several sentences
+  (de, es, ja).
+- XO 5.113.2 has no German locale. Its "Deutsch - XO6" choice sets the
+  language cookie, so the assistant page and replies are German; the XO menu
+  stays English.
+
+| Area | Result |
+|---|---|
+| Unit suites | 14/14 pass (new tests for the note, the OS swap, the Windows rule, check words, build steps) |
+| Chat cases | 322/322 (T05 now a plan with the note, T15 new), replies in the request's language 322/322 |
+| Degraded modes | 46/46 |
+| Page | 42 automated passes; UI03 still not readable by the script |
+| Live: "I need a web server" (en) | Ubuntu 26.04 with nginx, ready in 126 s, nginx active, build account closed |
+| Live: "Serveur Debian 13 avec le paquet mysql-server" (fr) | one repair (`default-mysql-server`), ready in 239 s, MariaDB active |
+
 ## Rerun after fixes M1 to M12 (2026-12-18)
 
 The fixes from the model review below, on branch
