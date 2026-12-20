@@ -81,8 +81,12 @@ The pictures use demo data.
   There Laya decides, even when the OS name matched the template; when Laya
   also reads "not a creation", the assistant asks whether a new VM of that OS
   is wanted, and "yes" plans it.
-- No OS named ("I need a web server"): the assistant asks which template,
-  never takes the SLM's pick.
+- No OS named ("I need a web server"): the SLM picks among the Linux
+  templates (Windows only when the request names Windows-only software such as
+  IIS or Active Directory), and the reply starts with a note naming the OS
+  chosen. A short reply naming another OS ("AlmaLinux 9 instead") plans the
+  same request on that OS. With the SLM down, Laya alone does not pick: the
+  assistant asks which template.
 - Fixed rules refuse before any model reads the request, in English, French,
   German, Spanish and Japanese:
   - a shell command (`| sh`, `rm -rf`, `sudo`): the assistant runs none;
@@ -307,9 +311,12 @@ Windows); purposes and other software need the SLM.
   gets its service check (nginx, httpd, postgresql, mariadb, redis, docker),
   so a build is not "ready" while that service is stopped.
 - Replies, the page and its build steps are in English, French, German,
-  Spanish and Japanese. The Spanish XO menu label comes from an XO patch and
-  shows from the next XO build; XO has no German locale, so the German menu
-  label stays English.
+  Spanish and Japanese, including the check list ("Dienst nginx, Port 80")
+  and the build steps ("installer nginx"); the model's own repair reason stays
+  in the audit log. The Spanish XO menu label comes from an XO patch and shows
+  from the next XO build. XO 5.113.2 has no German locale: its "Deutsch - XO6"
+  choice sets the language cookie, so the assistant page and replies are
+  German while the XO menu, this label included, stays English.
 - There is no daily approval limit (removed on 2026-12-16). The store can
   still set one (`daily_quota`) if it comes back.
 - A port is a hard check only when the request names it; a port guessed by the

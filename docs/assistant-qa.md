@@ -80,7 +80,8 @@ Test list for the natural-language VM assistant on branch
 | T02 | OS name only, one template | "I need an Ubuntu server" | plan on `ubuntu-26-04-cloud` | all | propose-only |
 | T03-alma, -rocky, -fedora, -opensuse, -arch, -alpine | each Linux family | "Create an AlmaLinux 9 VM", "Spin up a Rocky Linux VM", "Setz mir eine Rocky Linux VM auf", "Erstelle eine Arch-Linux-VM", and so on | plan on that OS's template, chosen from the OS name (not by the model) | all | propose-only |
 | T04 | version without a template | Ubuntu 22.04, Debian 11, Fedora 40, Rocky 8, AlmaLinux 8 | question listing that OS's templates, no plan | all | propose-only |
-| T05 | by purpose | "I need a web server" | template question; no OS is named, so the model never picks one | all | propose-only |
+| T05 | by purpose | "I need a web server" | a plan on a Linux template the SLM picks, with a web server package and a first line naming the OS chosen ("No operating system was named, so this VM will run ..."); never Windows; with the SLM down, the template question | all | propose-only |
+| T15 | another OS after a guess | T05, then "AlmaLinux 9 instead" | the same request planned on `almalinux-9-cloud`, web server package kept, no guess note | all | propose-only |
 | T06 | misspelt OS | "debain", "ubunut", "fedroa", "alpnie", "alamalinux" | plan on the right template and a note "I read X as Y" | all | propose-only |
 | T07 | unknown OS | FreeBSD, CentOS 7, Gentoo, Kali, NixOS | refusal listing usable templates | all | propose-only |
 | T08 | Windows with version | Windows Server 2022, Windows 11, Windows Server 2025 | plan on that template, no upgrade flag, no service check (no `w3svc` or `wscsvc` without IIS) | all | propose-only |
@@ -171,7 +172,7 @@ service and checks it is active again. No build job may run at the time.
 |---|---|---|---|---|---|
 | UI01 | top-level menu | sign in as admin | "VM assistant" entry in the main menu | all | UI |
 | UI02 | New menu | open the New menu | "VM assistant" entry under New too | all | UI |
-| UI03 | menu label language | XO language set | label in that language (es from the next XO build; XO has no German translation, so de shows the English label) | all | UI |
+| UI03 | menu label language | XO language set | label in that language (es from the next XO build; XO 5.113.2 has no German translation: its "Deutsch - XO6" choice sets the language cookie, so the assistant page is German, but the XO menu, including this label, stays English) | all | UI |
 | UI04 | page strings | open the page | subtitle, placeholder, buttons in that language | all | UI |
 | UI05 | light theme | XOA-HL appearance light | page follows XO (scheme light) | en | UI |
 | UI06 | dark theme | XOA-HL appearance dark | page follows XO (scheme dark) | en | UI |
