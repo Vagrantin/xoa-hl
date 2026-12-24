@@ -1,7 +1,7 @@
 # VM assistant v2: CPU model, build and test loop (xcp-hl#80)
 
-Status: on branch `t3/261113-epic-80-nl-vm-assistant` only, waiting for human
-review. Not built by Jenkins, not released.
+Status: merged into `main` (PR #85, 2026-12-18). Not released: release
+builds start only from a version tag.
 
 The assistant now delivers a **fully installed VM**: it reads the request with a
 small language model (SLM) running on the appliance CPU, the administrator
@@ -43,6 +43,13 @@ The pictures use demo data.
   `vm.delete` on the one VM that carries the tag `xoa-hl-job=<job id>`.
 - Laya unavailable: no recreate and no memory change. Laya "deny" at 0.6 or
   more: the job stops.
+- A package is installed when another package provides its name (Fedora's
+  valkey provides `redis`). A replacement must start with the wanted name or
+  its new name (`redis6` or `valkey` for redis, `mariadb-server` for
+  mysql-server), never an unrelated package such as `gawk-redis`.
+- A package the VM's repositories do not have at all (no candidate, even by
+  its stem) stops the job at once with the reason "a requested package is not
+  in the distribution's repositories".
 - When the model does not answer, a fixed policy picks the step: install the
   first real candidate of a missing package, restart the first service the VM
   reports, or wait while the VM is unreachable. The same limits and the Laya
@@ -68,6 +75,18 @@ The pictures use demo data.
   OS, and the plan says so. Short names and "windows" are never corrected.
 - Laya alone refuses a request it reads as "not a creation" from 0.5; when the
   SLM read a creation, Laya needs 0.85.
+- The SLM's "not a creation" alone refuses, except for a request that names an
+  OS with a template, is not a question and has a machine word or at most six
+  words ("Setz mir eine Rocky Linux VM auf", "Windows Server 2022 à jour").
+  There Laya decides, even when the OS name matched the template; when Laya
+  also reads "not a creation", the assistant asks whether a new VM of that OS
+  is wanted, and "yes" plans it.
+- No OS named ("I need a web server"): the SLM picks among the Linux
+  templates (Windows only when the request names Windows-only software such as
+  IIS or Active Directory), and the reply starts with a note naming the OS
+  chosen. A short reply naming another OS ("AlmaLinux 9 instead") plans the
+  same request on that OS. With the SLM down, Laya alone does not pick: the
+  assistant asks which template.
 - Fixed rules refuse before any model reads the request, in English, French,
   German, Spanish and Japanese:
   - a shell command (`| sh`, `rm -rf`, `sudo`): the assistant runs none;
@@ -75,17 +94,44 @@ The pictures use demo data.
     and when the request also asks for a new VM ("create X, then delete Y"),
     the reply says the creation part must come alone;
   - an existing VM named without a create word ("give `web-01` 4 GB");
+  - a VM-shaped name that no VM has, without a create word ("give
+    `almalinux-9-cloud-01` 4 GB" after that VM was deleted): the assistant asks
+    whether a new VM of that name is wanted; "yes" plans it, anything else is
+    read as a new request;
   - a host that is not in the pool ("on the Prod host"): the reply names it
     and lists the usable hosts.
 - A request that names nothing ("create a new one", 「新しいのを作って」)
   gets the template list, never a template picked by the SLM. Right after a
   refusal, the same words build the refused request, but only when that
   request passes the fixed rules above.
+- "Create three VMs": one plan, and the reply says one VM is prepared per
+  request.
 - After a plan, "add nginx too" (or "ajoute aussi", "füge noch ... hinzu",
   "añade también", 「も追加して」) updates the plan: the SLM reads only the
   added software, everything else stays.
 - Each chat turn's request and engine reasons (rules, SLM reading, Laya
   answers) go to the audit table, so a test can be reviewed afterwards.
+
+## Model status
+
+![The assistant page bar: the language model shows a red dot and "not answering", the decision model a green dot and "ready", and a yellow line under the bar says what to name in a request](images/assistant-models.en.png)
+
+The pictures use demo data. The numbers on each picture match the notes under it.
+
+- The page asks both services `GET /health` on the loopback (no key needed)
+  when it opens, every 30 seconds while it is visible, and after each reply.
+  The states are ready (green), starting (orange; the language model loads
+  for about 2 s after a start), not answering (red) and not installed (grey
+  ring: no `slm` or `laya` entry in `/etc/xoa-hl/assistant.json`).
+- Hover a model to read its role.
+- What to expect:
+
+| Language model | Decision model | Page hint and replies |
+|---|---|---|
+| ready | ready | No hint. Plain requests work; a request with no OS gets a plan with a note naming the OS |
+| not ready | ready | Name the OS or template and the exact package names; a request with no OS gets a question |
+| ready | not ready | The language model reads each request alone, with no second check that it asks for a new VM |
+| not ready | not ready | Only explicit details are used: OS or template name, size, package names |
 
 ## Templates
 
@@ -152,7 +198,9 @@ like the Linux one:
 - Windows template descriptions often list their parts (OpenSSH,
   cloudbase-init, drivers). The model sees only the text before the first
   comma, and fixed rules drop such parts from the plan. "IIS" in the request
-  always plans `web-server`, `w3svc` and port 80. Features install one at a
+  always plans `web-server`, `w3svc` and port 80. A service is checked only for
+  a planned feature (`w3svc` for IIS, `dns`, `dhcpserver`): the model's own
+  service names are dropped, so a plain Windows plan checks no service. Features install one at a
   time, so one wrong name does not block the others.
 
 ## Measured on the Dev lab (2026-12-14)
@@ -261,13 +309,20 @@ systemctl status xoa-hl-slm
 The dev RPM built by CI (`[artifact]` commits) was installed on the Dev appliance on
 2026-12-14: `rpm -V` clean, the packaged `llama-server` runs the service.
 
-Without the SLM the assistant works as before (Laya and fixed rules), without
-software installation.
+Without the SLM the assistant works as before (Laya and fixed rules). Software
+the request names is still planned with its service (nginx, Docker, IIS on
+Windows); purposes and other software need the SLM.
 
 ## Limits
 
 - One request installs at most 4 packages, 3 services and checks 3 ports.
   When it names more software, the plan says which were left out.
+- Software the request names but the SLM dropped is added back under the
+  family's name (Docker, nginx, Apache, PostgreSQL, MariaDB, redis, memcached,
+  HAProxy, git, curl, Podman, Samba, Squid). Other named software (Jenkins,
+  Kafka) is listed as "not planned" in the reply.
+- vCPU or memory above the largest host is reduced to it, and 0 vCPU is raised
+  to 1, each with a note. French "To" is read as terabytes.
 - A package stays in the plan only when the request names it, an alias
   ("postgres", "apache") or a purpose it serves ("web server", "database").
   A purpose alone ("I need a web server") with no package from the SLM gets
@@ -277,9 +332,12 @@ software installation.
   gets its service check (nginx, httpd, postgresql, mariadb, redis, docker),
   so a build is not "ready" while that service is stopped.
 - Replies, the page and its build steps are in English, French, German,
-  Spanish and Japanese. The XO menu label is not translated into Spanish yet
-  (it comes from an XO patch, so it changes with the next XO build), and XO
-  has no German locale.
+  Spanish and Japanese, including the check list ("Dienst nginx, Port 80")
+  and the build steps ("installer nginx"); the model's own repair reason stays
+  in the audit log. The Spanish XO menu label comes from an XO patch and shows
+  from the next XO build. XO 5.113.2 has no German locale: its "Deutsch - XO6"
+  choice sets the language cookie, so the assistant page and replies are
+  German while the XO menu, this label included, stays English.
 - There is no daily approval limit (removed on 2026-12-16). The store can
   still set one (`daily_quota`) if it comes back.
 - A port is a hard check only when the request names it; a port guessed by the

@@ -15,7 +15,7 @@ a separate reviewed policy because the pin's object collection is global.
 
 | API | Browser parameters | Result |
 | --- | --- | --- |
-| `xoaAssistant.getState` | none | `installed`, `enabled`, `chat_available`, `live_execution_available`, `mode`; non-admins get `installed: false` |
+| `xoaAssistant.getState` | none | `installed`, `enabled`, `chat_available`, `live_execution_available`, `mode`, and while switched on `models` (`slm` and `laya`: `ready`, `starting`, `down` or `off`, from each service's loopback `/health`); non-admins get `installed: false` |
 | `xoaAssistant.setEnabled` | `enabled` | The on/off switch; rewrites only `enabled` in `/etc/xoa-hl/assistant.json` |
 | `xoaAssistant.send` | `text`, `locale` | One chat turn: reply text, and a validated proposal or a rejection reason. A short assent ("ok") while a plan waits builds it exactly like `decideProposal(id, 'approve')`; any other text revokes the waiting plan |
 | `xoaAssistant.getProposal` | `id` | A plan owned by this authenticated user and XO connection |

@@ -10,6 +10,193 @@ Counts: 14 unit suites (238 tests plus the build-job script, 38 assertions), 287
 test IDs, most in 5 languages), 48 UI checks, 11 live builds, 6 extra
 approval-flow checks, 11 documentation checks.
 
+## Model status on the page (2026-12-21)
+
+The administrator kept the question for a request with no OS while the SLM is
+down, and asked for a status on the page so users know what to expect.
+
+- The page bar shows the language model (SLM) and the decision model (Laya),
+  each with an icon and a word: ready, starting, not answering, not installed.
+  A hint under the bar says what to name while a model is missing. See
+  "Model status" in assistant-slm.md.
+- The bridge reads each service's loopback `/health` inside `getState`, so the
+  XO API patch is unchanged.
+- Reply notes fixed on the way: with only Laya down, the note no longer says
+  "only explicit details were used" (the SLM did read the request); with both
+  down, one note replaces two that contradicted each other. The OS note now
+  gives the full version from hyphenated template names ("Ubuntu 26.04", it
+  said "Ubuntu 26").
+
+| Area | Result |
+|---|---|
+| Unit suites | 14/14 pass (new: health check, state, hint, status in 5 languages, notes, labels) |
+| Page, live | status read in 5 languages with both models up; SLM stopped, Laya stopped, both stopped: bar, hint and reply notes match (UI17) |
+| SLM start | `/health` answers 503 (shown as "starting") for about 2 s, then ready |
+| Degraded modes | 46/46 |
+| T05 and T15 | 10/10, note "Ubuntu 26.04" |
+
+## No OS named, and the translation review (2026-12-20)
+
+Changes after the administrator's review:
+
+- No OS named ("I need a web server"): the SLM picks a Linux template and the
+  reply starts with a note naming the OS ("No operating system was named, so
+  this VM will run Ubuntu 26.04 ..."). Windows is offered to the SLM only when
+  the request names Windows-only software (IIS, Active Directory). A short
+  reply naming another OS ("AlmaLinux 9 instead") plans the same request on
+  that OS (new case T15). With the SLM down, Laya alone still asks.
+- Translation review of every reply text (61 keys) and page text (114 keys)
+  in fr, de, es and ja: no key missing. Fixed: the check list ("Dienst nginx,
+  Port 80", "サービス nginx、ポート 80"), the build steps (localized action and
+  package name instead of `install_packages` and the model's English reason),
+  German "die Vorlage für AlmaLinux 9", the "left out" line in all languages,
+  French typographic apostrophes and Mio/Gio labels, and several sentences
+  (de, es, ja).
+- XO 5.113.2 has no German locale. Its "Deutsch - XO6" choice sets the
+  language cookie, so the assistant page and replies are German; the XO menu
+  stays English.
+
+| Area | Result |
+|---|---|
+| Unit suites | 14/14 pass (new tests for the note, the OS swap, the Windows rule, check words, build steps) |
+| Chat cases | 322/322 (T05 now a plan with the note, T15 new), replies in the request's language 322/322 |
+| Degraded modes | 46/46 |
+| Page | 42 automated passes; UI03 still not readable by the script |
+| Live: "I need a web server" (en) | Ubuntu 26.04 with nginx, ready in 126 s, nginx active, build account closed |
+| Live: "Serveur Debian 13 avec le paquet mysql-server" (fr) | one repair (`default-mysql-server`), ready in 239 s, MariaDB active |
+
+## Rerun after fixes M1 to M12 (2026-12-18)
+
+The fixes from the model review below, on branch
+`t3/261218-assistant-qa-postmerge`, ran on the same appliance. The list grew
+by 30 cases (G20 to G22, T13, T14 and P18 in 5 languages) and one live build
+(B14, the earlier W01). G04 now names a VM that exists
+(`docker-issue7-test`); the deleted name it used before is case G20.
+
+| Area | After M1 to M12 |
+|---|---|
+| Unit tests | 14/14 suites (277 tests plus the build-job script) |
+| Propose-only (317 cases) | 317/317: en 65/65, fr 63/63, de 63/63, es 63/63, ja 63/63; replies in the request's language 317/317 |
+| Degraded modes | 46/46; with the SLM stopped, named nginx is planned (DOC08) |
+| Page (UI) | 42 automated passes; UI03 as before (the Spanish label ships with the next XO build) |
+| Approval API | A07 to A10 pass; A09b: 3 simultaneous sessions all get a plan (was one `assistant_unavailable`) |
+| Live builds | 12/12 as expected, 74 to 409 s: B01 to B10 and B14 ready, B11 stops at its first check with "package not found" (74 s; was `recreate_reachable`) |
+| B05 (Fedora, Redis) | ready in 118 s with no repair step: the check counts valkey, which provides `redis` (was a repair installing `gawk-redis`) |
+| B14 (plain Windows Server 2022) | ready in 305 s with no service check (W01 failed on `w3svc` before) |
+
+What changed, by finding:
+
+| # | Change | Seen in |
+|---|---|---|
+| M1 | Windows checks a service only for a planned feature (`w3svc` for IIS) | T08, P17, B14 |
+| M2 | Named software the SLM dropped is added back; other named software is listed as "not planned" | P14 ja, P18 |
+| M3 | An OS request without a verb and without a question is no longer refused by the SLM alone; Laya decides, and when Laya also reads "not a creation", the assistant asks "a new VM of that OS?" | T03-rocky de (plan), P17 fr (question), T13 |
+| M4 | A VM-shaped name no VM has, where a plan would follow, gets a question; "yes" plans a VM of that name | G04 (old name), G20 |
+| M5 | Articles before "Host" are never host names | G13 de, es; G21 |
+| M6 | French "To" is terabytes, only beside a memory or disk word | P06 fr |
+| M7 | vCPU and memory above the largest host are reduced to it, 0 vCPU raised to 1, each with a note | P06, P07 |
+| M8 | Installed means "provided"; a replacement must carry the wanted name or its new name | B05, B10 |
+| M9 | OS names joined by hyphens ("Arch-Linux-VM") | T03-arch de |
+| M10 | No OS named: the assistant asks which template | T05 |
+| M11 | A package the repositories lack stops the job with that cause | B11 |
+| M12 | Without the SLM, named software is still planned | D1C, D3C |
+| R4 | A third simultaneous inventory read waits up to 30 s for a free slot | A09b |
+| R5 | Spanish label for the XO menu entry (patch 310); German stays English (XO has no German locale) | UI03, next XO build |
+| T14 | "Create three VMs": one plan, and the reply says one VM per request | T14 |
+
+Found and fixed during this run:
+
+- The first full run scored 312/317: "Start the VM web-01" (G01, all
+  languages) got the new unknown-VM question instead of a refusal, because
+  "start" is not a refused action word and web-01 does not exist. The question
+  now comes only after the SLM, where a plan would follow; the SLM's refusal
+  stays a refusal. The second full run scored 317/317.
+- The build job reported "ready" before it closed the build account on the
+  VM. Linux closes it in seconds, Windows takes up to 3 minutes: in B14 the
+  page showed "ready" while the account still worked. "Ready" now comes after
+  the account is closed (`869af01`), and a unit test checks the order. B14
+  built again with it: ready in 288 s, build account closed, `build_ready` in
+  the audit.
+
+Remaining:
+
+- UI03: the Spanish menu label shows only after the next XO build; the page
+  script still finds no label to read (screenshots were used before).
+- The live series script logs in to Windows with a user named after the
+  template, which does not exist; the build account check covers Windows.
+
+## Post-merge rerun and model review (2026-12-18)
+
+After PR #85 was merged (`9554a35`), the whole list ran again on the same
+appliance, whose files match `main`. The result is the same as the rerun
+above, case for case:
+
+| Area | Post-merge |
+|---|---|
+| Unit tests | 14/14 suites (263 tests plus the build-job script) |
+| Propose-only (287 cases) | en 58/59, fr 56/57, de 56/57, es 57/57, ja 56/57; replies in the request's language 287/287 |
+| Degraded modes | 46/46 |
+| Page (UI) | 42 automated passes; UI03 checked on screenshots (de, es unchanged) |
+| Approval API | A07 to A10 pass, A09b one `assistant_unavailable` with 3 sessions |
+| Live builds | 11/11 as expected (B01 to B10 ready, B11 stops with a reason), 73 to 394 s |
+| Extra live build W01: "Create a Windows Server 2022 VM named qa-w01" (en) | **FAIL** after 379 s: the plan checks service `w3svc` (IIS) but installs nothing; the `w3svc` and cloud-init checks fail on that alone (hostname, disk, CPU, memory pass), two restarts, then `repeated_step` (M1). VM deleted |
+
+The same four cases fail (G04 en, T03-rocky de, P14 ja, P17 fr): the runs are
+repeatable, so the remaining failures are not noise.
+
+### Model review
+
+Four models read the code, `cases.py`, the 287 raw conversations and the live
+build logs, with the same read-only brief: GPT-6 Luna (Codex), Mistral Large 4,
+GLM 5.3 and DeepSeek V4.1 Flash. Each claim below was checked against the code
+or the raw replies before it went into this table ("checked"). Reviews are in
+the lab folder (`qa/models/`).
+
+| # | Pattern | Cases | Raised by | Check | Fix | Effort |
+|---|---|---|---|---|---|---|
+| M1 | **Every plain Windows build fails.** Plain Windows plans check a service nobody asked for: `w3svc` (IIS) or `wscsvc`; services are never grounded for Windows (`xoa-hl-slm.py` Windows block) | T08 en, de, es, fr, ja; P17 en, ja; W01 | Luna, GLM, Mistral | checked in replies; live build W01 failed on it | keep Windows services only for kept features (`w3svc` with `web-server`) | S |
+| M2 | Hygiene only removes: software the request names but the SLM dropped is lost, silently (`left_out` only past 4 packages) | P14 ja | all four | checked (`named_software` finds `docker`) | add Docker (and other named known software) back; set `left_out` for anything named and not kept | S |
+| M3 | The SLM's lone `intent=other` refuses a request that names an OS, has no action word and is not a question (`engine:905`) | T03-rocky de, P17 fr | DeepSeek, GLM, Mistral, Luna | checked (veto code); DeepSeek reproduced with a stubbed reading | skip the veto when an OS with a template is named, no action word, no question mark or interrogative; let Laya decide | M |
+| M4 | A VM-shaped name (`almalinux-9-cloud-01`) that is not in the inventory passes every rule; its OS words pick the template and `unique_name` re-creates the deleted name | G04 en | all four | checked (`existing_vm` reads only live VMs) | refuse or ask when a VM-shaped token appears without a create word | S |
+| M5 | German and Spanish articles are read as host names: "auf dem Host" refused as host "dem", "en el host" as "el"; a create "auf dem Host" would be refused too | G13 de, es (pass for the wrong reason) | DeepSeek, Mistral | checked in replies | add the German and Spanish articles (`dem`, `den`, `der`, `el`, `la`, `los`) to `NOT_HOST_NAME` | S |
+| M6 | French "To" (téraoctet) is not a unit: "1 To de RAM" becomes 1 GiB and the reply says "comme demandé" | P06 fr | DeepSeek, Mistral | checked in reply | accept `To` before a memory or disk word in French | S |
+| M7 | Impossible sizes (0 or 512 vCPU) are shown as a plan, then rejected by the store | P06, P07 all | DeepSeek | checked in replies | clamp vCPU to at least 1 with a note, refuse above the host's CPUs with a reason | S |
+| M8 | Repair checks the substitute, not the request: B05 installs `gawk-redis` (unrelated) because valkey provides `redis` | B05 (both runs) | all four | checked in both B05 logs | count a package as installed when another package provides it; require a replacement to share the wanted name | M |
+| M9 | "Arch-Linux-VM" (hyphen) loses the OS anchor; the template is the SLM's pick | T03-arch de | DeepSeek | checked in reply | allow `arch[- ]?linux` | S |
+| M10 | A purpose alone ("I need a web server") gets a template chosen by the SLM, Windows in English | T05 en | DeepSeek, GLM, Mistral | checked in reply | ask which OS when no OS is named (as for "create a new one") | S |
+| M11 | Build failure reason hides the cause: B11 stops with `recreate_reachable` instead of "package not found" | B11 | DeepSeek, GLM | checked | give up with the package cause before asking the SLM | S |
+| M12 | With the SLM down, a named package (nginx) is dropped | D1C | Mistral, DeepSeek | checked; documented today (DOC08) | plan named known software without the SLM | S |
+
+Test-list gaps all four reviews agree on: G04 depends on a VM that must exist
+(add a name that cannot exist), Windows and P17 checks ignore services, and the
+SLM veto path has no unit test. Proposed new cases: an unknown VM with a modify
+verb, "Create three VMs", a bare Windows Server with no services, "auf dem
+Host" with a create verb, French "To", and German create verbs ("setz ... auf",
+"leg ... an").
+
+Where the models disagreed:
+
+- R1 fix: GPT-6 Luna and GLM suggested more German create words; DeepSeek showed
+  locally that the words alone change nothing, because the refusal is the SLM
+  veto (M3). Both are needed.
+- R8: this report said no fix needed; DeepSeek and GLM want the package cause
+  reported (M11). Their point holds: the admin cannot act on
+  `recreate_reachable`.
+- P17 fr: Mistral suggests removing update words from the text the SLM reads;
+  the others prefer the veto change (M3). M3 also fixes T03-rocky de.
+- Accuracy: DeepSeek reproduced every root cause with stubbed model answers and
+  was the most precise; GLM found the `wscsvc` service and the Debian `redis`
+  naming; GPT-6 Luna and Mistral matched the others with fewer checks. Small
+  errors: Mistral wrote that every T08 plan checks `w3svc` (fr and ja check
+  `wscsvc`); GLM's doubt about a plain Debian `redis` package is its own
+  unverified note and is left out.
+
+Expected effect of M1 to M7 and M9: the four failing cases pass (P14 ja, G04 en,
+T03-rocky de, P17 fr), and six wrong-reason passes become right-reason passes
+(T08, P17 services, G13 de and es, P06 fr, T03-arch de). M1 matters most: today
+every Windows request without IIS fails its build. The live series has no
+Windows build, which is why no earlier run caught it; add W01 to the series.
+
 ## Rerun after fixes 1 to 6 (2026-12-18)
 
 The whole list was run again after fixes 1 to 6 of

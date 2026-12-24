@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { get as httpGet } from 'node:http'
 import { readFile, rename, writeFile } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
@@ -11,6 +12,7 @@ const CONFIG = '/etc/xoa-hl/assistant.json'
 const COMMAND = '/usr/libexec/xoa-hl/assistant/xoa-hl-proposal-command.py'
 const ENGINE = '/usr/libexec/xoa-hl/assistant/xoa-hl-laya-engine.py'
 const BUILD_AGENT = '/usr/libexec/xoa-hl/assistant/xoa-hl-build-agent.py'
+const READ_WAIT_MS = 30000
 // Windows checks over SSH can take several minutes on a busy machine.
 const AGENT_TIMEOUTS = { prepare: 30000, probe: 300000, plan: 240000, apply: 960000, finish: 300000 }
 const LOCALES = new Set(['en', 'fr', 'ja', 'de', 'es'])
@@ -133,6 +135,8 @@ export function createBridge({ isEnabled = enabled, readConfig = loadConfig, com
     // previous: last proposed spec; waiting: its ID while still pending; question: the open template question.
     // refused: the last refused request, so "create a new one" right after it can build that request.
     let active = null, closed = false, queue = Promise.resolve(), previous = null, waiting = null, question = null, refused = null
+    // guessed: the request of the last plan whose OS the assistant chose, so "Debian instead" re-plans it.
+    let guessed = null
     const pending = new Set()
     const serial = fn => {
       const result = queue.then(fn)
@@ -146,7 +150,11 @@ export function createBridge({ isEnabled = enabled, readConfig = loadConfig, com
     }
     const call = (action, args) => command({ owner, session, action, ...args })
     const collect = async () => {
-      if (collecting >= 2) unavailable()
+      // Two reads at a time; a third waits up to 30 s for a free slot instead of failing.
+      for (const deadline = Date.now() + READ_WAIT_MS; collecting >= 2;) {
+        if (Date.now() > deadline || closed) unavailable()
+        await new Promise(resolve => setTimeout(resolve, 100))
+      }
       collecting++
       try { return await inventory(xo) } finally { collecting-- }
     }
@@ -257,7 +265,8 @@ export function createBridge({ isEnabled = enabled, readConfig = loadConfig, com
             const snapshot = await collect()
             await auth()
             const decided = await engine({ request, locale: LOCALES.has(locale) ? locale : 'en', inventory: snapshot,
-              previous, proposal_pending: waiting !== null, pending: question, refused, laya: config.laya ?? null, slm: config.slm ?? null }, controller.signal)
+              previous, previous_request: guessed, proposal_pending: waiting !== null, pending: question, refused,
+              laya: config.laya ?? null, slm: config.slm ?? null }, controller.signal)
             if (controller.signal.aborted) unavailable()
             const reply = { kind: decided.kind, text: typeof decided.text === 'string' ? decided.text : '', proposal: null, rejected: null }
             if (decided.kind === 'confirm' && waiting !== null) {
@@ -274,7 +283,8 @@ export function createBridge({ isEnabled = enabled, readConfig = loadConfig, com
             await revoke('cancelled')
             waiting = null
             // The turn and audit keep the whole exchange: the original request, then the answer.
-            const asked = (question ? question.request + '\n' + request : request).slice(0, 16384)
+            const earlier = question?.request ?? (decided.decisions?.os_swap ? guessed : null)
+            const asked = (earlier ? earlier + '\n' + request : request).slice(0, 16384)
             const begun = await call('begin', { request: asked, decision: auditDecision(decided) })
             if (!identity(begun.turn_id)) unavailable()
             active = { id: begun.turn_id }
@@ -282,13 +292,17 @@ export function createBridge({ isEnabled = enabled, readConfig = loadConfig, com
             else if (decided.kind !== 'nothing_pending') question = null
             if (decided.kind === 'refusal') refused = request.slice(0, 8192)
             else if (decided.kind !== 'nothing_pending') refused = null
+            if (decided.kind !== 'proposal' && decided.kind !== 'nothing_pending') guessed = null
             if (decided.kind === 'proposal') {
               // The SLM turn can outlast the store's 30 s freshness window: validate against a new read.
               const fresh = await collect()
               await auth()
               const outcome = await call('propose', { turn_id: begun.turn_id, request: asked, spec: decided.spec,
                 snapshot: fresh, live: liveCreation(config), replaces: null })
-              if (outcome.proposal) { reply.proposal = outcome.proposal; previous = decided.spec; waiting = outcome.proposal.id }
+              if (outcome.proposal) {
+                reply.proposal = outcome.proposal; previous = decided.spec; waiting = outcome.proposal.id
+                guessed = decided.decisions?.os_guess ? asked : null
+              }
               else reply.rejected = typeof outcome.rejected === 'string' ? outcome.rejected : 'proposal_unavailable'
             }
             await auth()
@@ -335,13 +349,42 @@ export function createBridge({ isEnabled = enabled, readConfig = loadConfig, com
 const bridge = createBridge()
 export const conversation = xo => bridge.conversation(xo)
 
+// One loopback model service: off (not set up), ready, starting (503 while loading) or down.
+// /health needs no key on laya-serve or llama-server, so no key file is read here.
+export function probeModel(service, timeout = 2000) {
+  if (service === null || service === undefined) return Promise.resolve('off')
+  let url
+  try { url = new URL(service.url) } catch { return Promise.resolve('down') }
+  const host = url.hostname.replace(/^\[|\]$/g, '')
+  if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '::1'].includes(host)) return Promise.resolve('down')
+  return new Promise(resolve => {
+    const request = httpGet({ host, port: url.port || 80, path: '/health', agent: false, timeout }, response => {
+      const chunks = []
+      let size = 0
+      response.on('data', bytes => { size += bytes.length; if (size <= 4096) chunks.push(bytes); else request.destroy() })
+      response.on('end', () => {
+        if (response.statusCode === 503) return resolve('starting')
+        try { resolve(response.statusCode === 200 && JSON.parse(Buffer.concat(chunks).toString('utf8'))?.status === 'ok' ? 'ready' : 'down') } catch { resolve('down') }
+      })
+      response.on('error', () => resolve('down'))
+    })
+    request.on('timeout', () => request.destroy())
+    request.on('error', () => resolve('down'))
+    // Any other early end (aborted body, destroyed socket) counts as down; a settled promise ignores it.
+    request.on('close', () => resolve('down'))
+  })
+}
+
 // Admin-only state and switch; reports the package as installed even when switched off.
-export async function state(xo) {
+// models: health of the language model (slm) and decision model (laya), only while switched on.
+export async function state(xo, { readConfig = loadConfig, probe = probeModel } = {}) {
   actor(xo)
-  const config = await loadConfig()
+  const config = await readConfig()
   const on = config?.enabled === true
+  const [slm, laya] = on ? await Promise.all([probe(config.slm ?? null), probe(config.laya ?? null)]) : []
   return { installed: true, enabled: on, chat_available: on && config?.engine === 'laya',
-    live_execution_available: on && liveCreation(config), mode: liveCreation(config) ? 'live' : 'propose_only' }
+    live_execution_available: on && liveCreation(config), mode: liveCreation(config) ? 'live' : 'propose_only',
+    models: on ? { slm, laya } : null }
 }
 export async function setEnabled(xo, value) {
   actor(xo)

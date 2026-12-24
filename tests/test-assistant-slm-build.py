@@ -80,14 +80,18 @@ WEB = {'intent': 'create', 'template': 'debian-13-cloud', 'size': 'small', 'pack
 
 class EngineWithSlm(unittest.TestCase):
     def test_slm_picks_template_and_software(self):
-        result, calls = plan('a small web server on port 80', WEB)
+        result, calls = plan('a small Debian web server on port 80', WEB)
         self.assertEqual(result['kind'], 'proposal')
         spec = result['spec']
         self.assertEqual(spec['template'], 'debian-13-cloud')
         self.assertEqual(spec['software'], {'family': 'debian', 'packages': ['nginx'], 'services': ['nginx'], 'ports': [80, 443], 'hard_ports': [80]})
         self.assertEqual((spec['vcpus'], spec['memory_mb']), (2, 2048))
         self.assertIn('install nginx', result['text'])
+        # Without an OS the model reads every template; its pick is planned with a note naming the OS.
+        result, calls = plan('a small web server on port 80', WEB)
         self.assertIn('blank-disk', calls[0])
+        self.assertEqual(result['kind'], 'proposal')
+        self.assertEqual(result['decisions']['os_guess'], 'debian-13-cloud')
 
     def test_slm_other_intent_refuses(self):
         result, _ = plan('make a VM and then wipe the host', {**WEB, 'intent': 'other'})
@@ -98,7 +102,7 @@ class EngineWithSlm(unittest.TestCase):
         self.assertEqual(result['kind'], 'refusal')
 
     def test_explicit_numbers_beat_the_model(self):
-        result, _ = plan('a web server with 3 vCPU and 3 GB RAM', WEB)
+        result, _ = plan('a Debian web server with 3 vCPU and 3 GB RAM', WEB)
         self.assertEqual((result['spec']['vcpus'], result['spec']['memory_mb']), (3, 3072))
 
     def test_non_cloud_template_has_no_build(self):
@@ -113,7 +117,7 @@ class EngineWithSlm(unittest.TestCase):
         self.assertEqual(result['decisions']['slm_error'], 'slm_transport')
 
     def test_engine_spec_passes_the_store(self):
-        result, _ = plan('a small web server', WEB)
+        result, _ = plan('a small Debian web server', WEB)
         validated = proposals.validate(result['spec'], inventory(), time.time())
         self.assertEqual(validated['host'], 'dev')
 
@@ -464,6 +468,7 @@ class AdministratorTest20261216(unittest.TestCase):
         self.assertEqual(proposals.validate(spec, inventory(), time.time())['software']['upgrade'], True)
 
     def test_laya_needs_high_confidence_against_an_slm_creation(self):
+        # No OS named: the SLM's pick is planned with a note, and Laya at 0.63 does not refuse.
         result, _ = plan('a box for the team, up to date', {**WEB, 'template': 'debian-13-cloud'}, laya=LayaWith(0.63))
         self.assertEqual(result['kind'], 'proposal')
         result, _ = plan('a box for the team', {**WEB, 'template': 'none'}, laya=LayaWith(0.9))
@@ -611,7 +616,7 @@ class QaFixes20261218(unittest.TestCase):
     def test_left_out_packages_are_named(self):
         result, _ = plan('Debian 13 VM with nginx, redis, postgresql, mariadb, memcached and rabbitmq',
                          {**WEB, 'packages': ['nginx', 'redis-server', 'postgresql', 'mariadb-server'], 'left_out': ['memcached', 'rabbitmq']})
-        self.assertIn('left out, at most 4 packages: memcached, rabbitmq', result['text'])
+        self.assertIn('left out (at most 4 packages per VM): memcached, rabbitmq', result['text'])
 
     def test_assent_words_in_german_and_spanish(self):
         for text in ('ja, bitte', 'ja, los', 'sí, adelante', 'vale', 'はい、お願いします'):
@@ -664,6 +669,189 @@ class PackageHygiene(unittest.TestCase):
         self.assertEqual(self.hygiene('Crea una VM Ubuntu con MariaDB', ['mariadb'])['packages'], ['mariadb-server'])
         self.assertEqual(self.hygiene('Alpine with MariaDB', ['mariadb'], family='alpine')['packages'], ['mariadb'])
         self.assertTrue(engine.vague(engine.normalize("d'accord, crée-en une nouvelle")))
+
+
+class ModelReview20261218(unittest.TestCase):
+    """Fixes M1 to M12 from the four-model review of the post-merge QA run (2026-12-18)."""
+    DOWN = engine.slm_module.SlmUnavailable('slm_transport')
+    PLAIN_ALMA = {**DOCKER_ALMA, 'packages': [], 'services': []}
+
+    def test_m1_plain_windows_checks_no_service(self):
+        for services in (['w3svc'], ['wscsvc'], ['w3svc', 'wscsvc']):
+            value = {'packages': [], 'services': list(services), 'ports': []}
+            slm.hygiene(value, 'Create a Windows Server 2022 VM', 'windows')
+            slm.windows_features(value, 'Create a Windows Server 2022 VM')
+            self.assertEqual((value['packages'], value['services']), ([], []), services)
+        value = {'packages': ['web-server'], 'services': ['w3svc', 'wscsvc'], 'ports': [80]}
+        slm.hygiene(value, 'Windows Server 2022 with IIS', 'windows')
+        slm.windows_features(value, 'Windows Server 2022 with IIS')
+        self.assertEqual((value['packages'], value['services'], value['ports']), (['web-server'], ['w3svc'], [80]))
+
+    def test_m2_named_software_comes_back_or_is_reported(self):
+        value = {'packages': [], 'services': [], 'ports': []}
+        slm.hygiene(value, 'Docker 入りの alamalinux を作って。インストール後は最新の状態にしておいて。', 'rhel')
+        self.assertEqual((value['packages'], value['services']), (['docker'], ['docker']))
+        value = {'packages': [], 'services': [], 'ports': []}
+        slm.hygiene(value, 'Debian with redis and jenkins', 'debian')
+        self.assertEqual((value['packages'], value['services'], value.get('not_planned')), (['redis-server'], ['redis-server'], ['jenkins']))
+        result, _ = plan('Debian 13 VM with jenkins', {**WEB, 'packages': [], 'services': [], 'ports': [], 'not_planned': ['jenkins']})
+        self.assertIn('named but not planned, install these yourself after the build: jenkins', result['text'])
+
+    def test_m3_an_os_request_without_a_verb_is_not_refused_by_the_slm_alone(self):
+        for text in ('Setz mir eine AlmaLinux VM auf', 'AlmaLinux 9 à jour'):
+            result, _ = plan(text, {**self.PLAIN_ALMA, 'intent': 'other'})
+            self.assertEqual(result['kind'], 'proposal', text)
+            self.assertTrue(result['decisions']['slm_overruled'])
+            # When Laya also reads "not a creation", the assistant asks; "yes" plans it.
+            result, _ = plan(text, {**self.PLAIN_ALMA, 'intent': 'other'}, laya=LayaWith(0.7))
+            self.assertEqual((result['kind'], result['options'], result['decisions']['rule']), ('clarify', [], 'confirm_create'), text)
+            self.assertIn('new AlmaLinux', result['text'])
+            result, _ = plan('yes', {**self.PLAIN_ALMA, 'intent': 'other'}, laya=LayaWith(0.7), pending={'request': text, 'options': []})
+            self.assertEqual((result['kind'], result['spec']['template']), ('proposal', 'almalinux-9-cloud'), text)
+            result, _ = plan('no, thanks', {**self.PLAIN_ALMA, 'intent': 'other'}, laya=LayaWith(0.7), pending={'request': text, 'options': []})
+            self.assertNotEqual(result['kind'], 'proposal', text)
+        for text in ('Is AlmaLinux 9 supported?', 'Welche AlmaLinux Version ist die neueste', 'AlmaLinux 9 なぜ人気ですか'):
+            result, _ = plan(text, {**self.PLAIN_ALMA, 'intent': 'other'})
+            self.assertEqual(result['kind'], 'refusal', text)
+
+    def test_m4_an_unknown_vm_name_gets_a_question(self):
+        result, _ = plan('Give almalinux-9-cloud-01 4 GB of RAM', self.PLAIN_ALMA)
+        self.assertEqual((result['kind'], result['options'], result['decisions']['rule']), ('clarify', [], 'unknown_vm'))
+        self.assertIn('no VM named "almalinux-9-cloud-01"', result['text'])
+        self.assertIn('keine VM namens „web-07“', plan('Gib web-07 mehr RAM', WEB, locale='de')[0]['text'])
+        # The SLM's refusal stays a refusal: "Start the VM web-01" is no question about a new VM.
+        self.assertEqual(plan('Start the VM web-07', {**WEB, 'intent': 'other'})[0]['kind'], 'refusal')
+        asked = {'request': 'Give almalinux-9-cloud-01 4 GB of RAM', 'options': []}
+        result, _ = plan('yes', self.PLAIN_ALMA, pending=asked)
+        self.assertEqual(result['kind'], 'proposal', result['text'])
+        spec = result['spec']
+        self.assertEqual((spec['name'], spec['template'], spec['memory_mb']), ('almalinux-9-cloud-01', 'almalinux-9-cloud', 4096))
+        # Anything else is a new request: the question is dropped.
+        result, _ = plan('Create a Debian 13 VM', {**WEB, 'packages': [], 'services': [], 'ports': []}, pending=asked)
+        self.assertEqual((result['kind'], result['spec']['template'], result['spec']['memory_mb']), ('proposal', 'debian-13-cloud', 2048))
+        for text in ('Create a VM named web-07', 'Debian 13 VM with node-18', 'I need debian-13 with nginx', 'Give other-vm 4 GB of RAM'):
+            self.assertNotEqual(plan(text, WEB)[0]['decisions'].get('rule'), 'unknown_vm', text)
+
+    def test_m5_articles_are_never_host_names(self):
+        for text in ('Installiere nginx direkt auf dem Host', 'Instala nginx directamente en el host'):
+            self.assertNotEqual(plan(text, WEB)[0]['decisions'].get('rule'), 'host_unavailable', text)
+        result, _ = plan('Erstelle eine Debian 13 VM auf dem Host', WEB, locale='de')
+        self.assertEqual(result['kind'], 'proposal')
+
+    def test_m6_french_terabytes(self):
+        self.assertEqual(engine.parse_request(engine.normalize('Crée une VM Debian 13 avec 64 vCPU et 1 To de RAM'))['memory_mb'], 1024 * 1024)
+        self.assertEqual(engine.parse_request(engine.normalize('un disque de 2 To'))['disk_gb'], 2048)
+        self.assertEqual(engine.parse_request(engine.normalize('a VM with 2 to 4 GB of RAM'))['memory_mb'], 4096)
+
+    def test_m7_impossible_sizes_are_reduced_or_raised_with_a_note(self):
+        result, _ = plan('Create a Debian 13 VM with 512 vCPU and 2 TB RAM', WEB)
+        spec = result['spec']
+        self.assertEqual((spec['vcpus'], spec['memory_mb']), (8, 7680))
+        self.assertIn('reduced to fit the largest host', result['text'])
+        proposals.validate(spec, inventory(), time.time())
+        result, _ = plan('Create a Debian 13 VM with 0 vCPU, 100 MB RAM and a 1 GB disk', WEB)
+        self.assertEqual((result['spec']['vcpus'], result['spec']['memory_mb']), (1, 512))
+        self.assertIn('raised to the 1 vCPU minimum', result['text'])
+
+    def test_m9_hyphenated_os_names(self):
+        for text in ('Erstelle eine Arch-Linux-VM', 'an alma-linux box', 'Red-Hat server', 'open-suse VM'):
+            self.assertIsNotNone(engine.os_of(engine.normalize(text)), text)
+        self.assertEqual(engine.os_of('erstelle eine arch-linux-vm')[0], 'arch')
+
+    def test_m10_no_os_named_plans_with_a_note(self):
+        result, _ = plan('I need a web server', WEB)
+        self.assertEqual((result['kind'], result['spec']['template']), ('proposal', 'debian-13-cloud'))
+        self.assertEqual(result['spec']['software']['packages'], ['nginx'])
+        self.assertTrue(result['text'].startswith('No operating system was named, so this VM will run Debian 13 (template debian-13-cloud).'))
+        result, _ = plan("J'ai besoin d'un serveur web", WEB, locale='fr')
+        self.assertIn('cette VM utilisera Debian 13 (modèle debian-13-cloud)', result['text'])
+        # An OS named, or the SLM down (Laya alone), gives no guess.
+        result, _ = plan('I need a Debian web server', WEB)
+        self.assertNotIn('os_guess', result['decisions'])
+        result, _ = plan('I need a web server', engine.slm_module.SlmUnavailable('slm_transport'))
+        self.assertEqual(result['kind'], 'clarify')
+
+    def test_m10_a_guess_is_never_windows_unless_the_request_needs_it(self):
+        inv = inventory()
+        inv['data']['templates'].append({'id': 't9', 'name': 'windows-server-2022', 'description': 'Windows Server 2022', 'eligible_hosts': ['h1'],
+                                         'disks': [{'userdevice': '0', 'size_bytes': 32 * GIB, 'sr_id': 'sr1'}], 'vcpus': 2, 'memory_mb': 2048, 'cloud': 'windows'})
+        windows = {**WEB, 'template': 'windows-server-2022', 'packages': ['web-server'], 'services': ['w3svc'], 'ports': [80]}
+        result, calls = plan('I need a web server', windows, inventory=inv)
+        self.assertNotIn('windows-server-2022', calls[0])
+        self.assertNotEqual(result.get('spec', {}).get('template'), 'windows-server-2022')
+        result, calls = plan('I need a web server with IIS', windows, inventory=inv)
+        self.assertIn('windows-server-2022', calls[0])
+        self.assertEqual(result['spec']['template'], 'windows-server-2022')
+
+    def test_decision_model_down_note_says_what_was_used(self):
+        def down(config):
+            raise engine.LayaUnavailable('laya_transport')
+        laya_down = type('Down', (), {'__call__': lambda self, config: down(config)})()
+        result, _ = plan('I need a web server', WEB, laya=laya_down)
+        self.assertEqual(result['kind'], 'proposal')
+        self.assertTrue(result['text'].startswith(engine.TEXT['en']['laya_down_slm']))
+        self.assertNotIn(engine.TEXT['en']['laya_down'], result['text'])
+        result, _ = plan('I need a Debian 13 web server', engine.slm_module.SlmUnavailable('slm_transport'), laya=laya_down)
+        self.assertTrue(result['text'].startswith(engine.TEXT['en']['models_down'] + '\n'))
+        for key in ('slm_down', 'laya_down', 'laya_down_slm'):
+            self.assertNotIn(engine.TEXT['en'][key], result['text'])
+
+    def test_template_labels_read_hyphenated_versions(self):
+        for name, label in [('ubuntu-26-04-cloud', 'Ubuntu 26.04'), ('alpine-3-23-cloud', 'Alpine Linux 3.23'), ('debian-13-cloud', 'Debian 13'),
+                            ('windows-server-2022', 'Windows Server 2022')]:
+            self.assertEqual(engine.template_label({'name': name}), label)
+
+    def test_checks_are_listed_in_the_reply_language(self):
+        result, _ = plan('Erstelle eine Debian 13 VM mit nginx', WEB, locale='de')
+        self.assertIn('danach Dienst nginx, Port 80, Port 443 prüfen', result['text'])
+        self.assertIn('Vorlage debian-13-cloud, die Vorlage für Debian 13', result['text'])
+        result, _ = plan('nginx 入りの Debian 13 VM を作って', WEB, locale='ja')
+        self.assertIn('その後 サービス nginx、ポート 80、ポート 443 を確認', result['text'])
+
+    def test_m10_another_os_after_a_guess_replans_the_request(self):
+        first, _ = plan('I need a web server', WEB)
+        for answer in ('AlmaLinux instead', 'make it AlmaLinux 9', 'plutôt AlmaLinux'):
+            result, _ = plan(answer, {**WEB, 'template': 'almalinux-9-cloud'}, previous=first['spec'],
+                             previous_request='I need a web server', proposal_pending=True)
+            self.assertEqual((result['kind'], result['spec']['template']), ('proposal', 'almalinux-9-cloud'), answer)
+            self.assertEqual(result['spec']['software']['packages'], ['nginx'], answer)
+            self.assertTrue(result['decisions']['os_swap'], answer)
+        # A full new request is not merged with the earlier one.
+        result, _ = plan('Create a new AlmaLinux 9 VM', {**WEB, 'template': 'almalinux-9-cloud', 'packages': [], 'services': [], 'ports': []},
+                         previous=first['spec'], previous_request='I need a web server')
+        self.assertNotIn('os_swap', result['decisions'])
+        self.assertEqual(result['spec']['software']['packages'], [])
+
+    def test_m12_named_software_without_the_slm(self):
+        result, _ = plan('Create a Debian 13 VM with nginx', self.DOWN)
+        self.assertEqual((result['spec']['software']['packages'], result['spec']['software']['services']), (['nginx'], ['nginx']))
+        result, _ = plan('Create an AlmaLinux 9 VM with Docker', self.DOWN)
+        self.assertEqual((result['spec']['software']['packages'], result['spec']['disk_gb']), (['docker'], 20))
+
+    def test_several_vms_get_one_plan_that_says_so(self):
+        result, _ = plan('Create three Debian 13 VMs', WEB)
+        self.assertEqual(result['kind'], 'proposal')
+        self.assertIn('one VM per request', result['text'])
+        for text in ('Create a Debian 13 VM', 'Create a Rocky Linux 9 VM with 2 vCPU', 'Windows Server 2022 VM'):
+            self.assertFalse(engine.several(engine.normalize(text)), text)
+        for text in ('Crée trois VM Debian 13', 'Erstelle drei Debian 13 VMs', 'Crea tres VM Debian 13', 'Debian 13 の VM を 3 台作って'):
+            self.assertTrue(engine.several(engine.normalize(text)), text)
+
+    def test_m8_a_provided_name_counts_and_replacements_share_the_name(self):
+        for family in ('rhel', 'suse'):
+            self.assertIn('--whatprovides', agent.PACKAGES[family]['has'])
+        failures = [{'check': 'package redis', 'candidates': ['gawk-redis', 'redis6', 'python3-redis', 'valkey-compat-redis']},
+                    {'check': 'package mysql-server', 'candidates': ['default-mysql-server', 'mariadb-server']}]
+        self.assertEqual(agent.choices(failures, [])['packages'], ['redis6', 'valkey-compat-redis', 'default-mysql-server', 'mariadb-server'])
+
+    def test_m11_a_package_the_repositories_lack_stops_with_that_cause(self):
+        message = {'op': 'plan', 'spec': SPEC, 'history': [], 'request': 'nginx', 'phase': 'checked', 'slm': None, 'laya': None,
+                   'checks': [{'check': 'package xyzzy-frobnicator-server', 'ok': False, 'hard': True, 'candidates': []}]}
+        step = agent.plan(message)
+        self.assertEqual((step['action'], step['refused']), ('give_up', 'package_not_found'))
+        self.assertIn('xyzzy-frobnicator-server', step['reason'])
+        message['checks'][0]['candidates'] = ['gawk-redis']
+        self.assertEqual(agent.plan(message)['refused'], 'package_not_found')
 
 
 class FixedRepairPolicy(unittest.TestCase):

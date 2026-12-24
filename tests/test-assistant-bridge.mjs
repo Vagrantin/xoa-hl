@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
+import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
-import { createBridge } from '../SOURCES/xoa-hl-xo-bridge.mjs'
+import { createBridge, probeModel, state } from '../SOURCES/xoa-hl-xo-bridge.mjs'
 
 function fixture(options = {}) {
   const events = [], commands = []
@@ -51,6 +52,18 @@ test('approval resolves ownership first and uses fresh server inventory', async 
   assert.deepEqual(f.events, ['begin', 'get', 'inventory', 'decide'])
   assert.deepEqual(f.commands.at(-1).snapshot, { fresh: true })
   assert.equal(f.commands.at(-1).owner, 'alice')
+})
+test('a third simultaneous inventory read waits for a free slot instead of failing', async () => {
+  let reading = 0, most = 0
+  const inventory = async () => { most = Math.max(most, ++reading); await new Promise(r => setTimeout(r, 150)); reading--; return { fresh: true } }
+  const f = fixture({ inventory, maxSessions: 3 })
+  const users = ['alice', 'bob', 'carol'].map(id => {
+    const connection = new EventEmitter(); connection.user = id; connection.get = () => connection.user
+    return { apiContext: { user: { id, permission: 'admin' }, permission: 'admin', connection }, getUser: async () => ({ permission: 'admin' }) }
+  })
+  const results = await Promise.all(users.map(async xo => (await f.bridge.conversation(xo)).decide('proposal', 'approve')))
+  assert.deepEqual(results.map(r => r.created), [false, false, false])
+  assert.equal(most, 2)
 })
 test('foreign proposal and invalid decisions cannot trigger inventory/approval', async () => {
   const f = fixture(), c = await f.bridge.conversation(f.xo)
@@ -265,6 +278,18 @@ test('an answer to a template question carries the original request', async () =
   await c.send('another one', 'en')
   assert.equal(f.seen.engine[2].pending, null)
 })
+test('after a plan with a guessed OS, the next turn gets its request and a swap is audited whole', async () => {
+  const f = liveFixture({ engineResult: message => message.request === 'I need a web server'
+    ? { kind: 'proposal', text: 'Here', spec, decisions: { os_guess: 'debian-13-cloud' } }
+    : message.previous_request ? { kind: 'proposal', text: 'Here', spec, decisions: { os_swap: true } }
+      : { kind: 'proposal', text: 'Here', spec } })
+  const c = await f.bridge.conversation(f.xo)
+  await c.send('I need a web server', 'en')
+  await c.send('AlmaLinux instead', 'en')
+  await c.send('Debian instead', 'en')
+  assert.deepEqual(f.seen.engine.map(m => m.previous_request), [null, 'I need a web server', null])
+  assert.equal(f.commands.filter(m => m.action === 'propose')[1].request, 'I need a web server\nAlmaLinux instead')
+})
 test('live creation is the default when the setting is absent', async () => {
   const f = liveFixture(); delete f.config.live_creation
   const reply = await (await f.bridge.conversation(f.xo)).send('a build VM', 'en')
@@ -316,4 +341,32 @@ test('a refused request is offered to the next turn and every turn audits the en
   const begins = f.commands.filter(m => m.action === 'begin')
   assert.equal(begins[0].decision.kind, 'refusal'); assert.equal(begins[0].decision.laya.intent.p, 0.63)
   assert.equal(begins[1].decision.rule, 'vague_request')
+})
+
+test('model health: ready, starting while loading, down on a bad, slow or oversized answer, off when not set up', async () => {
+  const serve = handler => new Promise(done => { const server = createServer(handler).listen(0, '127.0.0.1', () => done(server)) })
+  const cases = [['ready', (q, a) => a.end('{"status":"ok"}')], ['starting', (q, a) => { a.statusCode = 503; a.end('{}') }],
+    ['down', (q, a) => a.end('not json')], ['down', (q, a) => a.end('x'.repeat(100000))], ['down', () => {}]]
+  for (const [expected, handler] of cases) {
+    const server = await serve(handler)
+    try { assert.equal(await probeModel({ url: 'http://127.0.0.1:' + server.address().port }, 300), expected) }
+    finally { server.closeAllConnections(); server.close() }
+  }
+  assert.equal(await probeModel(null), 'off')
+  // Only loopback services are probed; anything else reads as down without a request.
+  assert.equal(await probeModel({ url: 'http://192.0.2.1:8765' }), 'down')
+  assert.equal(await probeModel({ url: 'https://127.0.0.1:8765' }), 'down')
+  assert.equal(await probeModel({ url: 42 }), 'down')
+})
+
+test('state reports both models while switched on, and none while off', async () => {
+  const xo = fixture().xo
+  const probed = []
+  const probe = async service => { probed.push(service); return service ? 'ready' : 'off' }
+  const on = await state(xo, { readConfig: async () => ({ enabled: true, engine: 'laya', laya: { url: 'http://127.0.0.1:8765' }, slm: null }), probe })
+  assert.deepEqual(on.models, { slm: 'off', laya: 'ready' })
+  assert.deepEqual(probed, [null, { url: 'http://127.0.0.1:8765' }])
+  const off = await state(xo, { readConfig: async () => ({ enabled: false, laya: { url: 'http://127.0.0.1:8765' } }), probe })
+  assert.equal(off.models, null); assert.equal(probed.length, 2)
+  await assert.rejects(state({ apiContext: { permission: 'read' } }, { readConfig: async () => ({ enabled: true }), probe }))
 })

@@ -30,17 +30,18 @@ JOB_ID = re.compile(r'^[a-f0-9]{32}$')
 NAME = re.compile(r'^[a-z0-9][a-z0-9.+_-]{0,62}$')
 HOST = re.compile(r'^[a-z0-9][a-z0-9-]{0,62}$')
 # Package managers per template family: installed test, candidate names, install command.
+# The installed test accepts a package that provides the name: Fedora's valkey provides "redis".
 PACKAGES = {
     'debian': {'has': "dpkg-query -W -f='${Status}' \"$p\" 2>/dev/null | grep -q 'install ok installed'",
                'alt': 'apt-cache search --names-only "$p" 2>/dev/null | cut -d" " -f1',
                'install': 'sudo DEBIAN_FRONTEND=noninteractive apt-get update -q && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q %s'},
-    'rhel': {'has': 'rpm -q "$p" >/dev/null 2>&1',
+    'rhel': {'has': 'rpm -q --whatprovides "$p" >/dev/null 2>&1',
              'alt': 'sudo -n dnf -q -C list "*$p*" 2>/dev/null | awk \'$1 ~ /\\./ {sub(/\\.[^.]*$/, "", $1); print $1}\'',
              'install': 'sudo dnf -y -q install %s'},
-    'suse': {'has': 'rpm -q "$p" >/dev/null 2>&1',
+    'suse': {'has': 'rpm -q --whatprovides "$p" >/dev/null 2>&1',
              'alt': 'zypper --no-refresh -q search -t package "$p" 2>/dev/null | awk -F"|" \'NR>2 {gsub(/ /, "", $2); print $2}\'',
              'install': 'sudo zypper --non-interactive --quiet install %s'},
-    'arch': {'has': 'pacman -Q "$p" >/dev/null 2>&1', 'alt': 'pacman -Ssq "$p" 2>/dev/null',
+    'arch': {'has': 'pacman -T "$p" >/dev/null 2>&1', 'alt': 'pacman -Ssq "$p" 2>/dev/null',
              'install': 'sudo pacman -Sy --noconfirm --needed %s'},
     'alpine': {'has': 'apk info -e "$p" >/dev/null 2>&1', 'alt': 'apk search -q "$p" 2>/dev/null', 'install': 'sudo apk add %s'},
 }
@@ -548,9 +549,27 @@ def choices(failures, history):
     """Names the model may use: what the VM reported, minus package sets that already failed."""
     tried = {name for h in history if h.get('action') == 'install_packages' and h.get('ok') is False for name in h.get('packages') or []}
     pick = lambda kind, field: [name for f in failures if f['check'].startswith(kind + ' ') for name in f.get(field) or []
-                                if NAME.fullmatch(name) and name not in tried]
+                                if NAME.fullmatch(name) and name not in tried and (kind != 'package' or related(f['check'], name))]
     packages = pick('package', 'candidates') + pick('service', 'packages')
     return {'packages': list(dict.fromkeys(packages))[:12], 'services': list(dict.fromkeys(pick('service', 'candidates')))[:12]}
+
+
+# Software renamed or forked under another name: a replacement may carry either.
+RENAMED = {'mysql': ['mariadb'], 'mariadb': ['mysql'], 'redis': ['valkey'], 'docker': ['moby'], 'httpd': ['apache2', 'apache'],
+           'apache2': ['httpd'], 'apache': ['httpd', 'apache2']}
+
+
+def related(check, name):
+    """A replacement starts with the wanted name or its new name: "redis6" or "valkey" for redis, never "gawk-redis"."""
+    wanted = check.split(' ', 1)[1].split('-')[0]
+    first = re.sub(r'^default-', '', name).split('-')[0]
+    return first.startswith(wanted) or re.sub(r'[\d.]+$', '', first) in RENAMED.get(wanted, [])
+
+
+def not_found(failures):
+    """Packages the VM's repositories do not have at all: no candidate, even by the name's stem."""
+    return [f['check'].split(' ', 1)[1] for f in failures
+            if f['check'].startswith('package ') and 'candidates' in f and not any(related(f['check'], n) for n in f['candidates'])]
 
 
 def fixed_step(failures, history, phase):
@@ -579,6 +598,11 @@ def plan(message):
     failures = [c for c in message.get('checks') or [] if not c.get('ok') and c.get('hard', True)]
     if message.get('phase') in UNREACHABLE and not failures:
         failures = [{'check': message['phase'], 'detail': 'the machine did not become reachable in time'}]
+    # Nothing can install a package the repositories lack: say so instead of trying other steps.
+    missing = not_found(failures)
+    if missing:
+        return {'action': 'give_up', 'packages': [], 'services': [], 'refused': 'package_not_found',
+                'reason': 'package not found: ' + ', '.join(missing)[:140]}
     slm_module = load('slm', 'xoa-hl-slm.py')
     try:
         step, ms = slm_module.repair(slm_module.Slm(message.get('slm')), message['request'], spec, failures, history, choices(failures, history))

@@ -51,6 +51,9 @@ export function createBuildJob({ proposalId, request, spec: approved, bindings, 
     return [...current.filter(name => !dropped.has(name)), ...fresh].slice(0, limit)
   }
 
+  // Package and service names a step acts on, shown on the page; at most 4 and 3, as the policy allows.
+  const named = step => ({ packages: (Array.isArray(step.packages) ? step.packages : []).filter(p => typeof p === 'string').slice(0, 4),
+    services: (Array.isArray(step.services) ? step.services : []).filter(p => typeof p === 'string').slice(0, 3) })
   const note = async (kind, detail = {}) => {
     view.steps.push({ at: Math.round(clock() / 1000), kind, ...detail })
     if (view.steps.length > 64) view.steps.shift()
@@ -103,7 +106,7 @@ export function createBuildJob({ proposalId, request, spec: approved, bindings, 
       if (step.action === 'restart_services' && result.ok && step.services?.length) spec.software.services = merge(spec.software.services, 'service', step.services, 3)
       if (result.ok) repaired = true
       Object.assign(entry, { ok: result.ok === true, detail: typeof result.detail === 'string' ? result.detail.slice(-160) : '' })
-      return note('applied', { action: step.action, ok: result.ok === true })
+      return note('applied', { action: step.action, ok: result.ok === true, ...named(step) })
     }
     if (step.action === 'reboot_vm') {
       if (view.ip) await agentCall('apply', { step: { action: 'reboot' }, ip: view.ip }).catch(() => {})
@@ -131,9 +134,9 @@ export function createBuildJob({ proposalId, request, spec: approved, bindings, 
   }
 
   async function finish(status, reason = null) {
-    view.status = status; view.reason = reason; view.phase = null
-    // Revoke the build account on the VM and drop the job keys, whatever the outcome.
+    // Revoke the build account on the VM and drop the job keys first: "ready" means the account is closed.
     if (view.vm_id) await agentCall('finish', { ip: view.ip }).catch(() => {})
+    view.status = status; view.reason = reason; view.phase = null
     await record(status === 'ready' ? 'build_ready' : 'build_failed', { reason, vm_id: view.vm_id, ip: view.ip,
       checks: view.checks, steps: history }).catch(() => {})
   }
@@ -160,7 +163,7 @@ export function createBuildJob({ proposalId, request, spec: approved, bindings, 
         const step = await agentCall('plan', { request, phase: probe.phase, checks: probe.checks ?? [], history,
           laya: config.laya ?? null, slm: config.slm ?? null, memory_cap_mb: memoryCapMb })
         const refusal = step.action === 'give_up' ? null : allowedStep(step, history, probe.phase)
-        await note('decision', { action: refusal ? 'give_up' : step.action, proposed: step.proposed ?? null, refused: refusal ?? step.refused ?? null,
+        await note('decision', { action: refusal ? 'give_up' : step.action, ...(refusal ? {} : named(step)), proposed: step.proposed ?? null, refused: refusal ?? step.refused ?? null,
           reason: typeof step.reason === 'string' ? step.reason.slice(0, 160) : null, guard: step.guard ?? null, text: step.text ?? null })
         if (refusal || step.action === 'give_up') return await finish('failed', refusal ?? step.refused ?? 'model_gave_up')
         const entry = { action: step.action, packages: step.packages ?? [], services: step.services ?? [] }

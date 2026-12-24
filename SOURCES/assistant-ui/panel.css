@@ -5,6 +5,12 @@
 .xoa-assistant-page__bar[hidden] { display: none; }
 .xoa-assistant-page__mode { margin: 0; }
 .xoa-assistant-page__notice { margin: 0; }
+/* Model status: icon and word per model, between the mode line and the switch. */
+.xoa-assistant-page__models { margin: 0 0 0 auto; }
+.xoa-assistant-page__models[hidden], .xoa-assistant-page__hint[hidden] { display: none; }
+.xoa-assistant-page__model { margin-right: 1rem; white-space: nowrap; cursor: help; }
+.xoa-assistant-page__model:last-child { margin-right: 0; }
+.xoa-assistant-page__hint { margin: -.5rem 0 1rem; padding: .5rem .75rem; }
 
 /* Conversation and plan side by side on wide screens, stacked otherwise. */
 .xoa-assistant { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }

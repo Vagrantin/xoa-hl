@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { connectXo, xoBridge } from '../SOURCES/assistant-ui/app.mjs'
+import { createRequire } from 'node:module'
+import { connectXo, modelHint, renderModels, xoBridge } from '../SOURCES/assistant-ui/app.mjs'
 import { messages } from '../SOURCES/assistant-ui/locales.mjs'
 
 // Fake XO WebSocket: answers each JSON-RPC call through a handler and records it.
@@ -83,4 +84,48 @@ test('every locale has the page and rejection strings', () => {
     for (const key of ['pageTitle', 'switchOn', 'switchOff', 'offNotice', 'notInstalled', 'liveNotice', 'created', 'rejectedReason']) assert.ok(messages[lang][key], lang + key)
     assert.deepEqual(Object.keys(messages[lang].reasons).sort(), Object.keys(messages.en.reasons).sort())
   }
+})
+
+test('the model status is re-read after every reply, even a failed one', async () => {
+  let turns = 0
+  const ok = xoBridge({ call: async () => ({ text: 'ok' }) }, 'en', () => turns++)
+  await ok.send({ text: 'a VM' }, { signal: new AbortController().signal, onEvent: () => {} })
+  const failing = xoBridge({ call: async () => { throw new Error('assistant_unavailable') } }, 'en', () => turns++)
+  await assert.rejects(failing.send({ text: 'a VM' }, { signal: new AbortController().signal, onEvent: () => {} }))
+  assert.equal(turns, 2)
+})
+
+test('the hint says what to expect for each model state', () => {
+  const t = messages.en
+  assert.equal(modelHint(null, t), '')
+  assert.equal(modelHint({ slm: 'ready', laya: 'ready' }, t), '')
+  assert.equal(modelHint({ slm: 'down', laya: 'ready' }, t), t.modelHints.noSlm)
+  assert.equal(modelHint({ slm: 'starting', laya: 'ready' }, t), t.modelHints.noSlm)
+  assert.equal(modelHint({ slm: 'off', laya: 'ready' }, t), t.modelHints.noSlm)
+  assert.equal(modelHint({ slm: 'ready', laya: 'down' }, t), t.modelHints.noLaya)
+  assert.equal(modelHint({ slm: 'off', laya: 'down' }, t), t.modelHints.none)
+})
+
+for (const lang of ['en', 'fr', 'ja', 'de', 'es']) test(`model status icons and words in ${lang}`, () => {
+  const { parseHTML } = createRequire(import.meta.url)(process.env.ASSISTANT_DOM_MODULE ?? 'linkedom')
+  const { document } = parseHTML('<html><body></body></html>')
+  const t = messages[lang]
+  const list = document.createElement('ul'), hint = document.createElement('p')
+  renderModels({ document, list, hint, models: { slm: 'down', laya: 'ready' }, text: t })
+  const items = [...list.querySelectorAll('li')]
+  assert.equal(items.length, 2)
+  assert.equal(items[0].textContent, t.modelLine.replace('{model}', t.models.slm).replace('{state}', t.modelStates.down))
+  assert.equal(items[1].textContent, t.modelLine.replace('{model}', t.models.laya).replace('{state}', t.modelStates.ready))
+  assert.ok(items[0].querySelector('i').className.includes('text-danger')); assert.ok(items[1].querySelector('i').className.includes('text-success'))
+  assert.equal(items[0].title, t.modelRoles.slm)
+  assert.equal(hint.textContent, t.modelHints.noSlm); assert.equal(hint.hidden, false); assert.ok(hint.className.includes('alert-warning'))
+  renderModels({ document, list, hint, models: { slm: 'off', laya: 'off' }, text: t })
+  assert.ok(hint.className.includes('alert-info')); assert.equal(hint.textContent, t.modelHints.none)
+  assert.ok(list.querySelector('i').className.includes('fa-circle-o'))
+  renderModels({ document, list, hint, models: { slm: 'ready', laya: 'ready' }, text: t })
+  assert.equal(hint.hidden, true)
+  renderModels({ document, list, hint, models: null, text: t })
+  assert.equal(list.hidden, true); assert.equal(list.children.length, 0)
+  for (const key of ['ready', 'starting', 'down', 'off']) assert.ok(t.modelStates[key], lang + key)
+  for (const key of ['noSlm', 'noLaya', 'none']) assert.ok(t.modelHints[key], lang + key)
 })

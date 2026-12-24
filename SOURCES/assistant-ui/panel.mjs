@@ -79,9 +79,12 @@ export function createAssistantPanel({ document, locale = 'en', enabled = false,
     if (!build) return
     progress.append(node('li', 'xoa-assistant__build-state', text.build[build.status] ?? build.status))
     for (const step of build.steps) {
-      let line = fill(text.buildStep[step.kind] ?? step.kind, { action: step.action ?? '' })
+      // Actions in the page language with their package or service names; the model's own reason stays in the audit log.
+      const listed = step.action === 'restart_services' ? step.services : step.packages
+      const names = Array.isArray(listed) ? listed : []
+      const action = step.action ? fill(text.buildActions[step.action] ?? step.action, { names: names.slice(0, 7).join(', ') }).trim() : ''
+      let line = fill(text.buildStep[step.kind] ?? step.kind, { action })
       if (step.refused) line += ' (' + fill(text.buildRefused, { reason: text.buildReasons[step.refused] ?? step.refused }) + ')'
-      if (step.reason) line += ' ' + fill(text.buildReason, { reason: step.reason })
       progress.append(node('li', '', line))
     }
     if (build.ip) progress.append(node('li', '', fill(text.buildIp, { ip: build.ip })))

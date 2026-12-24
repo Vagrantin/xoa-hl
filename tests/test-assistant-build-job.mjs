@@ -28,11 +28,12 @@ function harness(script, jobSpec = spec) {
 
 // Happy path: installing, then all checks pass.
 {
-  let probes = 0
+  let probes = 0, statusAtFinish = null
   const { job, calls, records } = harness(message => {
     if (message.op === 'prepare') { assert.equal(message.appliance_address, '192.168.0.60'); assert.deepEqual(message.admin_keys, ['ssh-ed25519 AAAAadmin']); return { cloud_config: '#cloud-config\n{}\n', admin_access: false } }
     if (message.op === 'probe') return ++probes < 3 ? { phase: 'installing', ip: '192.168.0.80' } : { phase: 'checked', ip: '192.168.0.80', ok: true, checks: [] }
-    if (message.op === 'finish') return { revoked: true }
+    // The account is closed before the page may show "ready".
+    if (message.op === 'finish') { statusAtFinish = job.view().status; return { revoked: true } }
     throw new Error('unexpected ' + message.op)
   })
   await job.create()
@@ -45,6 +46,7 @@ function harness(script, jobSpec = spec) {
   const view = job.view()
   assert.equal(view.status, 'ready'); assert.equal(view.ip, '192.168.0.80'); assert.equal(view.terminal, true)
   assert.ok(records.some(([event]) => event === 'build_ready'))
+  assert.notEqual(statusAtFinish, 'ready')
 }
 
 // Repair path: a failed service check, the agent installs a corrected package, then passes.
@@ -63,6 +65,9 @@ function harness(script, jobSpec = spec) {
   assert.equal(job.view().status, 'ready')
   assert.deepEqual(applied.packages, ['nginx-light'])
   assert.equal(job.view().steps.find(step => step.kind === 'decision').action, 'install_packages')
+  // The page names what a step installs.
+  assert.deepEqual(job.view().steps.filter(step => step.kind !== 'created' && step.kind !== 'passed').map(step => [step.kind, step.packages, step.services]),
+    [['decision', ['nginx-light'], ['nginx']], ['applied', ['nginx-light'], ['nginx']]])
 }
 
 // A repair replaces only the failing name; the next probe is told a repair ran.
